@@ -220,7 +220,7 @@ Render Queue・Enable GPU Instancing・Double Sided Global Illumination（Unity 
   - Pass 0 `DEPTHSOLID`: 色は塗らず、不透明度 0.5 以上の芯だけ深度とステンシル（`_SilkStencilBit`）を書きます。
   - Pass 1 `FORWARD`: 深度は書かずに全体を塗ります。
 - 先に描く理由: 巣や繭は、半透明でも前後関係を保つために濃い所だけ深度を書きます。糸を後から描くと、その深度に負けて「巣の向こうに透けて見えるはずの糸」が消えてしまいます。先に描けば、奥の糸の上に巣や繭が半透明で重なるので、糸は必ず透けて見えます。
-- ステンシルは、[繭デカール（CocoonDecal）](CocoonDecal.md)が「体の手前を通る糸の上に繭を塗らない」ための目印です。`_SilkStencilBit` を変えたら、体に張り付く繭のマテリアル（インスペクタでは「繭デカール」）の `_GlueStencilReadMask`（既定 208 = 視界ジャック用の 128 ＋ 糸の 64 ＋ 蜘蛛の体の 16）も合わせてください。筒の深度パス（パス 7、および受け手モード時のパス 8）も色のパスと同じステンシル条件（`_GlueStencilRef` / `_GlueStencilReadMask`）をそのまま使うので、ビットを付け替えても追加の設定は要りません。
+- ステンシルは、[繭デカール（CocoonDecal）](CocoonDecal.md)が「体の手前を通る糸の上に繭を塗らない」ための目印です。`_SilkStencilBit` を変えたら、体に張り付く繭のマテリアル（インスペクタでは「繭デカール」）の `_GlueStencilReadMask`（既定 208 = 視界ジャック用の 128 ＋ 糸の 64 ＋ 蜘蛛の体の 16）も合わせてください。筒の深度パス（パス 7、および受け手モード時のパス 8）も色のパスと同じステンシル条件（パス 7 は `_GlueStencilRef` / `_GlueStencilReadMask`、パス 8 は Ref 0 / `_GlueStencilReadMask`。それぞれ対になる色のパス 2・6 と同じ）をそのまま使うので、ビットを付け替えても追加の設定は要りません。
 
 ## 注意・制約
 
