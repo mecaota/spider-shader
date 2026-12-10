@@ -112,7 +112,7 @@ public class SpiderCocoonShaderGUI : ShaderGUI
         new Category{ Title = "巻きアニメ", Common = false, Require = "_WindEnable",
             Props = new[]{ "_WindEnable", "_WindProgress" } },
         new Category{ Title = "他の部位を巻かない", Common = false, Require = "_WrapFacing",
-            Props = new[]{ "_WrapFacing" } },
+            Props = new[]{ "_WrapFacing", "_WrapFrontOnly" } },
         // Require はデカール専用プロパティにする（_JackRadius は本体シェーダーにも
         // 追加されたため、それを条件にすると本体側で重複表示されてしまう）
         new Category{ Title = "視界ジャック", Common = false, Require = "_ProjectRange",
@@ -334,6 +334,7 @@ public class SpiderCocoonShaderGUI : ShaderGUI
     private static readonly Dictionary<string, string> PropTooltips = new Dictionary<string, string>
     {
         { "_EvenGirthEndsAt", "アニメで動かす _EvenGirth の終値と同じ値にする。0 で無効" },
+        { "_WrapFrontOnly", "巻く箱の軸よりカメラ側にある面だけ巻く（腕を組んだときに奥の胸へ貼らない）。目安は -0.2〜-0.3、-1 で無効" },
     };
 
     private static bool         _handlerReflectionFailed;

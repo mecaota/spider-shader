@@ -63,6 +63,7 @@ float _GroupBridgeSpan; // maximum extra span of taut silk between supported bod
 float _GroupShellBlend; // smooth union of neighbouring inflated surfaces
 float _GooEdgeFray;     // 巻きの端のほつれ幅（m。0 でほつれ無し）
 float _WrapFacing;      // 体表の向きで他の部位を除くしきい値（-1 で無効）
+float _WrapFrontOnly;   // 軸よりカメラ側の面だけ巻くしきい値（-1 で無効）
 
 bool SCG_Hidden() { return _GroupRole < -0.5; }
 bool SCG_Lead()   { return _GroupRole >  0.5; }
@@ -135,6 +136,25 @@ bool SCG_FacingOK(float3 p, float3 n)
     float  l   = length(rad);
     if (l < 1e-4) return true;
     return dot(n, rad / l) >= _WrapFacing;
+}
+
+// 点 p が巻いている骨の軸よりカメラ側にあるか（_WrapFrontOnly。-1 で無効）。
+// 左右の目で判定が割れないよう両目の中点を使い、軸に沿った視線では通す
+bool SCG_FrontSideOK(float3 p)
+{
+    if (_WrapFrontOnly <= -0.999) return true;
+    float3 c, ax;
+    SCG_OwnerAxis(p, c, ax);
+    float3 d   = p - c;
+    float  y   = dot(d, ax);
+    float3 rad = d - ax * y;
+    float  lr  = length(rad);
+    if (lr < 1e-4) return true;
+    float3 cam = SC_MonoCameraPos() - (c + ax * y);
+    float3 vc  = cam - ax * dot(cam, ax);
+    float  lc  = length(vc);
+    if (lc < max(length(cam) * 0.1, 1e-4)) return true;
+    return dot(rad / lr, vc / lc) >= _WrapFrontOnly;
 }
 
 // 代表のときは、まとめた繭を包む大きさまで箱を広げる（頂点シェーダーと
