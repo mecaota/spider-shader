@@ -148,6 +148,7 @@ Shader "mecaota/CocoonDecal"
         // （_EvenGirthA / _EvenGirthB）。渡されていないときは、この箱の円柱を、箱からはみ出さない太さに収めて筒にする
         [Header(Even Girth)]
         _EvenGirth          ("太さをそろえる 0=体に沿う 1=均一な繭 (Even Girth)", Range(0, 1)) = 0
+        _EvenGirthEndsAt    ("太さをそろえる終値 0で無効 (Even Girth Ends At)", Range(0, 1)) = 0
         [ToggleUI] _EvenGirthZWrite ("筒の奥行きを書く (Even Girth ZWrite)", Float) = 0
         [HideInInspector] _EvenGirthA ("Even Girth Bottom xyz (script)", Vector) = (0, 0, 0, 0)
         [HideInInspector] _EvenGirthB ("Even Girth Top xyz w=Radius (script)", Vector) = (0, 0, 0, 0)
@@ -595,6 +596,7 @@ Shader "mecaota/CocoonDecal"
         // まとめ描き（CocoonGroupLinker）の繭では使わない。
         // ---------------------------------------------------------------------
         float  _EvenGirth;
+        float  _EvenGirthEndsAt;
         float  _EvenGirthZWrite;
         static const float _EvenGirthMargin = 0.02;
         float4 _EvenGirthA;       // xyz = 筒の下端（ワールド）
@@ -638,16 +640,19 @@ Shader "mecaota/CocoonDecal"
                 hi = c + colY * _HeightFit;
                 R  = _RadiusFit * 0.5 * (length(colX) + length(colZ));
             }
-            float k = saturate(_EvenGirth);
-            float T = max(_GlueThickness, 0.0);
-            r = k * (max(R + _EvenGirthMargin, 0.0) + T);
-            // 両端も体の繭（厚み T）を包むよう k·T だけのばし、丸い端がそこで終わるよう軸を半径ぶん縮める
+            float k  = saturate(_EvenGirth);
+            float kc = max(k, saturate(_EvenGirthEndsAt));
+            float T  = max(_GlueThickness, 0.0);
+            float rk = max(R + _EvenGirthMargin, 0.0) + T;
+            r        = k * rk;
+            float rc = kc * rk;
+            // 両端の球の中心は太り終わった半径 rc で決め、細い途中で端が頭の上へ飛び出すのを防ぐ
             float3 ab = hi - lo;
             float  L  = length(ab);
             float3 u  = (L > 1e-5) ? ab / L : normalize(colY);
-            lo -= u * (k * T);
-            hi += u * (k * T);
-            L  += 2.0 * k * T;
+            lo -= u * (kc * T);
+            hi += u * (kc * T);
+            L  += 2.0 * kc * T;
             if (!fromBones)
             {
                 // 箱の円柱から作った筒は、箱の半幅・半分の高さから、ほつれ幅ぶん内側に収める
@@ -655,12 +660,14 @@ Shader "mecaota/CocoonDecal"
                 float fray  = max(_GooEdgeFray, 0.0);
                 float halfL = clamp(0.5 * L, 0.0, max(0.5 * length(colY) - fray, 0.0));
                 float3 mid  = 0.5 * (lo + hi);
-                r  = min(r, 0.5 * min(length(colX), length(colZ)) - fray);
+                float cap   = 0.5 * min(length(colX), length(colZ)) - fray;
+                r  = min(r, cap);
+                rc = min(rc, cap);
                 lo = mid - u * halfL;
                 hi = mid + u * halfL;
                 L  = 2.0 * halfL;
             }
-            float inset = min(r, 0.5 * L);
+            float inset = min(rc, 0.5 * L);
             a = lo + u * inset;
             b = hi - u * inset;
             return r > 1e-4;

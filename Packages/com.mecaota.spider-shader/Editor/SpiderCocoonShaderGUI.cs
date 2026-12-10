@@ -105,7 +105,7 @@ public class SpiderCocoonShaderGUI : ShaderGUI
             Props = new[]{ "_GlueThickness" } },
         // 体に沿う繭（ミイラ）→ 太さのそろった繭。筒の位置と太さ（_EvenGirthA / B）は駆動スクリプトが MPB で渡す
         new Category{ Title = "太さをそろえる", Common = false, Require = "_EvenGirth",
-            Props = new[]{ "_EvenGirth", "_EvenGirthZWrite" } },
+            Props = new[]{ "_EvenGirth", "_EvenGirthEndsAt", "_EvenGirthZWrite" } },
         new Category{ Title = "巻きの端のほつれ", Common = false, Require = "_GooEdgeFray",
             Props = new[]{ "_GooEdgeFray" } },
         // 糸が巻かれて繭になっていくアニメ（通常は Udon が MPB で進み具合を渡す）
@@ -331,12 +331,18 @@ public class SpiderCocoonShaderGUI : ShaderGUI
     // 反射が使えない Unity バージョンでは従来どおり ShaderProperty() へ
     // フォールバック（見出しが重複表示されるだけで、機能は損なわれない）。
     // -------------------------------------------------------------------------
+    private static readonly Dictionary<string, string> PropTooltips = new Dictionary<string, string>
+    {
+        { "_EvenGirthEndsAt", "アニメで動かす _EvenGirth の終値と同じ値にする。0 で無効" },
+    };
+
     private static bool         _handlerReflectionFailed;
     private static MethodInfo   _getHandler;
     private static PropertyInfo _propertyDrawer;
 
     internal static void DrawPropertyNoDecorators(MaterialEditor editor, MaterialProperty prop)
     {
+        PropTooltips.TryGetValue(prop.name, out var tooltip);
         if (!_handlerReflectionFailed && _getHandler == null)
         {
             try
@@ -367,12 +373,14 @@ public class SpiderCocoonShaderGUI : ShaderGUI
                     // [Toggle] / [Enum] 等の本体ドロワーだけを直接呼ぶ（装飾は呼ばない）
                     float h = drawer.GetPropertyHeight(prop, prop.displayName, editor);
                     Rect  r = EditorGUILayout.GetControlRect(true, h);
-                    drawer.OnGUI(r, prop, new GUIContent(prop.displayName), editor);
+                    drawer.OnGUI(r, prop, new GUIContent(prop.displayName, tooltip ?? string.Empty), editor);
                 }
                 else
                 {
                     // ドロワー無し: 型どおりの既定描画（装飾は適用されない）
                     editor.DefaultShaderProperty(prop, prop.displayName);
+                    if (!string.IsNullOrEmpty(tooltip))
+                        GUI.Label(GUILayoutUtility.GetLastRect(), new GUIContent(string.Empty, tooltip), GUIStyle.none);
                 }
                 return;
             }
@@ -382,7 +390,7 @@ public class SpiderCocoonShaderGUI : ShaderGUI
         }
 
         // フォールバック（[Header] も一緒に描かれる）
-        editor.ShaderProperty(prop, prop.displayName);
+        editor.ShaderProperty(prop, new GUIContent(prop.displayName, tooltip ?? string.Empty));
     }
 
     // -------------------------------------------------------------------------
