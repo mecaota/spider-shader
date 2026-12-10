@@ -733,21 +733,42 @@ Shader "mecaota/CocoonDecal"
             return length(pa - ba * h);
         }
 
-        // ワールド座標がカメラのクリップ範囲内か判定し、Z バッファ値を返す（色パスと深度パスで範囲をそろえるため）
+        // ワールド座標を描くか判定し、Z バッファ値を返す（色パスと深度パスで範囲をそろえる）。
+        // 鏡の外で近クリップ面より手前の点は捨てず、深度を近クリップ面の値に丸める。
+        // 鏡の中では鏡の面より手前の点は鏡像に映らないため捨てる。
         bool SC_WorldClipDepth(float3 wp, out float zBuf)
         {
-            zBuf = UNITY_NEAR_CLIP_VALUE;
+            #if defined(UNITY_REVERSED_Z)
+                const float nearZBuf = 1.0;
+            #else
+                const float nearZBuf = 0.0;
+            #endif
+            zBuf = nearZBuf;
+            bool mirror = SC_IsInMirror();
             float4 clipPos = UnityWorldToClipPos(wp);
-            bool inRange = false;
-            if (clipPos.w > 1e-4)
-            {
-                zBuf = clipPos.z / clipPos.w;
-                #if !defined(UNITY_REVERSED_Z)
-                    zBuf = zBuf * 0.5 + 0.5;
-                #endif
-                inRange = (zBuf >= 0.0 && zBuf <= 1.0);
-            }
-            return inRange;
+            if (clipPos.w <= 1e-4) return !mirror;
+
+            float z = clipPos.z / clipPos.w;
+            #if defined(UNITY_REVERSED_Z)
+                if (z < 0.0) return false;
+                if (z > 1.0)
+                {
+                    if (mirror) return false;
+                    zBuf = nearZBuf;
+                    return true;
+                }
+            #else
+                z = z * 0.5 + 0.5;
+                if (z > 1.0) return false;
+                if (z < 0.0)
+                {
+                    if (mirror) return false;
+                    zBuf = nearZBuf;
+                    return true;
+                }
+            #endif
+            zBuf = z;
+            return true;
         }
 
         // この画素の視線と筒の手前の交点の、視線方向の深さ m（無ければ 1e6）。
