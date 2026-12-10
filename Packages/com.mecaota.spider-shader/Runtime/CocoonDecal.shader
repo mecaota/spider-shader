@@ -568,6 +568,25 @@ Shader "mecaota/CocoonDecal"
             return zLo <= zHi;
         }
 
+        // 視線（箱ローカル）が原点中心の箱（半サイズ hb）と交わるとき、入る位置 zLo を返す
+        bool SC_RayBoxEnter(float3 o, float3 d, float3 hb, out float zLo)
+        {
+            zLo = -1e9;
+            float zHi = 1e9;
+            bool  hit = true;
+            [unroll]
+            for (int a = 0; a < 3; ++a)
+            {
+                if (abs(d[a]) > 1e-7)
+                {
+                    float t1 = (-hb[a] - o[a]) / d[a], t2 = (hb[a] - o[a]) / d[a];
+                    zLo = max(zLo, min(t1, t2)); zHi = min(zHi, max(t1, t2));
+                }
+                else if (abs(o[a]) > hb[a]) hit = false;
+            }
+            return hit && (zLo <= zHi);
+        }
+
         // 糸の厚みのループ（Pass 2）の 8 方向。sincos を毎回計算せず定数で持つ
         static const float2 SC_GLUE_DIRS[8] =
         {
@@ -1001,7 +1020,7 @@ Shader "mecaota/CocoonDecal"
             return o;
         }
         // Pass 7 / 8 共通の筒の深度出力
-        fixed4 fragGirthDepth(v2f_d i, out float outDepth : SV_Depth) : SV_Target
+        fixed4 SC_FragGirthDepth(v2f_d i, bool checkMirrorFront, out float outDepth)
         {
             UNITY_SETUP_INSTANCE_ID(i);
             UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -1016,6 +1035,27 @@ Shader "mecaota/CocoonDecal"
             float  zGirth  = SC_GirthDepth(rayPerZ, girA, girB, girR);
             if (zGirth > 1e5) discard;
 
+            // 深度テクスチャにだけ写る手前の物で色パスが描かない画素に深度を残さない
+            float2 screenUV = i.screenPos.xy / max(i.screenPos.w, 1e-5);
+            float  rawDepth = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_CameraDepthTexture, SC_DEPTH_UV(screenUV)).r;
+            #if defined(UNITY_REVERSED_Z)
+                bool hasDepth = (rawDepth > 1e-7);
+            #else
+                bool hasDepth = (rawDepth < 1.0 - 1e-7);
+            #endif
+            if (hasDepth && SC_EyeDepthOblique(screenUV, rawDepth) <= zGirth) discard;
+
+            if (checkMirrorFront && SC_IsInMirror())
+            {
+                // 鏡内の色パス（Pass 3）は Cull Back のため、箱の中や表の面が切れる画素では描かない
+                float3 rayO = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1.0)).xyz;
+                float3 rayD = mul((float3x3)unity_WorldToObject, rayPerZ);
+                float  zLo;
+                if (!SC_RayBoxEnter(rayO, rayD, float3(0.5, 0.5, 0.5), zLo) || zLo <= 0.0) discard;
+                float  frontZBuf;
+                if (!SC_WorldClipDepth(_WorldSpaceCameraPos + rayPerZ * zLo, frontZBuf)) discard;
+            }
+
             float3 wp   = _WorldSpaceCameraPos + rayPerZ * zGirth;
             float  zBuf;
             if (!SC_WorldClipDepth(wp, zBuf)) discard;
@@ -1026,6 +1066,14 @@ Shader "mecaota/CocoonDecal"
 
             outDepth = zBuf;
             return 0;
+        }
+        fixed4 fragGirthDepth(v2f_d i, out float outDepth : SV_Depth) : SV_Target
+        {
+            return SC_FragGirthDepth(i, true, outDepth);
+        }
+        fixed4 fragGirthDepthOutside(v2f_d i, out float outDepth : SV_Depth) : SV_Target
+        {
+            return SC_FragGirthDepth(i, false, outDepth);
         }
         ENDCG
 
@@ -1701,7 +1749,7 @@ Shader "mecaota/CocoonDecal"
             }
             CGPROGRAM
             #pragma vertex   vertGirthDepthOutside
-            #pragma fragment fragGirthDepth
+            #pragma fragment fragGirthDepthOutside
             #pragma target   3.5
             #pragma multi_compile_instancing
             #pragma shader_feature_local SC_SURFACE_NET
