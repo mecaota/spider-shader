@@ -49,9 +49,10 @@
 //
 //  ★ 太さをそろえる（_EvenGirth、2026-10-25）: 体に沿って巻いた繭はミイラのように見えるので、
 //     体の一番太い所に合わせた「太さのそろった筒」（両端が丸いカプセル）を体の繭と重ね、手前の方を描く。
-//     0 で今までどおり、1 で体全体が筒の中に入る。筒は式で交点を求めるので、体の輪郭の外にも描ける。
+//     0 で今までどおり、1 で大部分が筒の中に入る（丸い両端や、駆動スクリプト無しの箱の円柱でははみ出すことがある）。筒は式で交点を求めるので、体の輪郭の外にも描ける。
 //     筒の位置と太さは繭プロジェクターの駆動スクリプトが骨から渡す（渡されていないときは、この箱の円柱）。
-//     繭プロジェクターの目印の無い画素の筒は Pass 6（EVEN_GIRTH）が描く。
+//     受け手モード（(_GlueStencilRef & _GlueStencilReadMask) != 0）のときは、目印の無い画素の筒を Pass 6（EVEN_GIRTH）が描く。
+//     _EvenGirthZWrite を ON にすると Pass 7（EVEN_GIRTH_DEPTH）と、受け手モード時は Pass 8（EVEN_GIRTH_DEPTH_OUTSIDE）が鏡の外だけで筒の濃い所だけ深度を書き、後に描く半透明物と前後が合う（鏡の中では書かない。鏡の中で繭が重なると、奥の繭の筒が体の形に抜けて見えるため）。
 //
 //  ★ 軽量化（2026-10-14。見た目は変えずに、描かれない画素の計算を省く。詳しくは README の「描画の軽量化」）:
 //     - Pass 2 は鏡の中、Pass 3 は鏡の外で、頂点の段階で三角形を潰す（フラグメントを出さない）。
@@ -142,11 +143,12 @@ Shader "mecaota/CocoonDecal"
         _GlueThickness      ("糸の厚み m 輪郭の外への膨張 (Glue Thickness)", Range(0, 0.2)) = 0.06
 
         // 体に沿って巻く（ミイラのよう）か、体の一番太い所に合わせた太さのそろった繭にするか（2026-10-25）。
-        // 0 = 今までどおり体に沿う。1 = 一番太い所の太さの筒（両端は丸い）で体全体を包む。間は筒が少しずつ太る。
+        // 0 = 今までどおり体に沿う。1 = 一番太い所の太さの筒（両端は丸い）で大部分を包む（丸い両端や箱の円柱でははみ出すことがある）。間は筒が少しずつ太る。
         // 筒の位置と太さは、繭プロジェクターの駆動スクリプト（Cocoon Renderer にこの箱を入れたとき）が骨から毎フレーム渡す
         // （_EvenGirthA / _EvenGirthB）。渡されていないときは、この箱の円柱を、箱からはみ出さない太さに収めて筒にする
         [Header(Even Girth)]
         _EvenGirth          ("太さをそろえる 0=体に沿う 1=均一な繭 (Even Girth)", Range(0, 1)) = 0
+        [ToggleUI] _EvenGirthZWrite ("筒の奥行きを書く (Even Girth ZWrite)", Float) = 0
         [HideInInspector] _EvenGirthA ("Even Girth Bottom xyz (script)", Vector) = (0, 0, 0, 0)
         [HideInInspector] _EvenGirthB ("Even Girth Top xyz w=Radius (script)", Vector) = (0, 0, 0, 0)
 
@@ -239,7 +241,7 @@ Shader "mecaota/CocoonDecal"
         // （アバター等）と衝突する場合にワールド側で付け替えられるようにする。
         // 本体とデカールの両マテリアルで同じ値に揃えること。
         [IntRange] _StencilRef ("ステンシル ビット (Stencil Bit)", Range(0, 255)) = 128
-        // 体表の glue（Pass 2/3）を描く画素のステンシル条件: (stencil & ReadMask) == Ref。
+        // 体表の glue（Pass 2/3）を描く画素のステンシル条件: (stencil & ReadMask) == (Ref & ReadMask)。
         //   既定 Ref 0 / ReadMask 208 = ジャックのビット(_StencilRef 128)、蜘蛛糸の芯のビット
         //   （SpiderSilk の _SilkStencilBit 64）、蜘蛛の体のビット 16 のどれも立っていない画素に描く。
         //   糸は繭より先に描かれ、芯にビット 64 を立てる。蜘蛛の体（Chaise の皮膚・spider.mat 系の体）は
@@ -248,7 +250,7 @@ Shader "mecaota/CocoonDecal"
         //   Projector マスク（CocoonProjector）と組むギミックは Ref 32 / ReadMask 240
         //   = 受け手ビット 32 が立ち、かつ 128 / 64 / 16 が立っていない画素だけに描く（床・壁へ漏れない）。
         //   どれかのビットを付け替えたら本体・デカール・糸・マスク・蜘蛛の体のマテリアルで揃えること。
-        [IntRange] _GlueStencilRef      ("glue を描く画素のステンシル値 0=従来 32=繭プロジェクター (Glue Stencil Ref)", Range(0, 255)) = 0
+        [IntRange] _GlueStencilRef      ("glue を描く画素のステンシル値 Ref&ReadMask=0で従来 32=繭プロジェクター (Glue Stencil Ref)", Range(0, 255)) = 0
         [IntRange] _GlueStencilReadMask ("glue のステンシル比較ビット 208=ジャック+糸+蜘蛛の体 240=+受け手 (Glue Stencil ReadMask)", Range(0, 255)) = 208
 
         // エディタ専用: 質感の継承元（蜘蛛糸マテリアル）の目印。描画には使わない（HLSL では宣言しない）。
@@ -584,7 +586,7 @@ Shader "mecaota/CocoonDecal"
         // 筒の半径 = _EvenGirth ×（一番太い所の半径 + 足し引き + 糸の厚み）なので、
         //   0   … 筒が無い（今までどおり）
         //   途中 … 細い所（首・脚の間・足首）から先に筒で埋まり、太い所はまだ体の形が見える
-        //   1   … 体の繭がすべて筒の中に入り、太さのそろった繭になる
+        //   1   … 体の繭の大部分が筒の中に入る（丸い両端や、駆動スクリプト無しの箱の円柱でははみ出すことがある）
         // 筒は深度テクスチャを使わずに式で交点を求めるので、体の輪郭の外（脚の間の背景など）にも描ける。
         // 見えている面の深さと比べて、筒より手前に物（柱・他の人）がある画素には描かない。
         // 帯の模様は角度と高さで決まる（SC_ShadeCocoonAtEx）ので、体の繭と筒の境目でも帯が続く。
@@ -593,10 +595,21 @@ Shader "mecaota/CocoonDecal"
         // まとめ描き（CocoonGroupLinker）の繭では使わない。
         // ---------------------------------------------------------------------
         float  _EvenGirth;
+        float  _EvenGirthZWrite;
         static const float _EvenGirthMargin = 0.02;
         float4 _EvenGirthA;       // xyz = 筒の下端（ワールド）
         float4 _EvenGirthB;       // xyz = 筒の上端、w = 体の一番太い所の半径 m（0 以下 = 渡されていない）
-        float  _GlueStencilRef;   // 繭プロジェクターと組んでいるか（0 でない）を頂点で見る（パス 6）
+        float  _GlueStencilRef;
+        float  _GlueStencilReadMask;
+
+        // ハードのステンシル比較 (stencil & ReadMask) == (Ref & ReadMask) に合わせ、
+        // 有効な受け手ビットが残るときだけ受け手モード（Pass 6 / 8 を動かす）とみなす
+        bool SC_GlueReceiverMode()
+        {
+            uint refBits  = (uint)max(round(_GlueStencilRef), 0.0);
+            uint maskBits = (uint)max(round(_GlueStencilReadMask), 0.0);
+            return (refBits & maskBits & 255u) != 0u;
+        }
 
         // 筒（カプセル）の軸の両端 a・b と半径 r。使わないときは false
         bool SC_GirthCapsule(out float3 a, out float3 b, out float r)
@@ -701,6 +714,44 @@ Shader "mecaota/CocoonDecal"
             return length(pa - ba * h);
         }
 
+        // ワールド座標を描くか判定し、Z バッファ値を返す（色パスと深度パスで範囲をそろえる）。
+        // 鏡の外で近クリップ面より手前の点は捨てず、深度を近クリップ面の値に丸める。
+        // 鏡の中では鏡の面より手前の点は鏡像に映らないため捨てる。
+        bool SC_WorldClipDepth(float3 wp, out float zBuf)
+        {
+            #if defined(UNITY_REVERSED_Z)
+                const float nearZBuf = 1.0;
+            #else
+                const float nearZBuf = 0.0;
+            #endif
+            zBuf = nearZBuf;
+            bool mirror = SC_IsInMirror();
+            float4 clipPos = UnityWorldToClipPos(wp);
+            if (clipPos.w <= 1e-4) return !mirror;
+
+            float z = clipPos.z / clipPos.w;
+            #if defined(UNITY_REVERSED_Z)
+                if (z < 0.0) return false;
+                if (z > 1.0)
+                {
+                    if (mirror) return false;
+                    zBuf = nearZBuf;
+                    return true;
+                }
+            #else
+                z = z * 0.5 + 0.5;
+                if (z > 1.0) return false;
+                if (z < 0.0)
+                {
+                    if (mirror) return false;
+                    zBuf = nearZBuf;
+                    return true;
+                }
+            #endif
+            zBuf = z;
+            return true;
+        }
+
         // この画素の視線と筒の手前の交点の、視線方向の深さ m（無ければ 1e6）。
         // rayPerZ = 視線方向の深さ 1 m あたりのワールドの進み（Pass 2 / 3 と同じもの）。
         // カメラが筒の中（捕まった本人・抱きついている人）なら描かない（中から見た繭は視界ジャックの役目）。
@@ -712,16 +763,20 @@ Shader "mecaota/CocoonDecal"
             float t   = SC_RayCapsuleNear(_WorldSpaceCameraPos, rayPerZ / len, a, b, r);
             if (t <= 0.0) return 1e6;
             // 箱の外へは描かない（ほかの描き方と同じ約束。筒が箱からはみ出すと、そこは切れて見える）
-            float3 p = _WorldSpaceCameraPos + rayPerZ * (t / len);
+            float  z = t / len;
+            float3 p = _WorldSpaceCameraPos + rayPerZ * z;
             if (any(abs(mul(unity_WorldToObject, float4(p, 1.0)).xyz) > 0.5)) return 1e6;
-            return t / len;
+            float zBuf;
+            if (!SC_WorldClipDepth(p, zBuf)) return 1e6;
+            return z;
         }
 
         // 筒（軸 a〜b）の上の点 p を、体の繭と同じ巻き座標・同じ帯で塗る。透明（α ≒ 0）でも捨てない
         // （筒の隙間・ほつれた所では、呼ぶ側が奥の体の繭を描けるように）。
         // 陰影の向きは筒の面の向き（軸の線分の一番近い点から外向き）なので、丸い両端も丸く見える。
         // ほつれは箱の面の近くだけ（筒が箱からはみ出して切れる所を、硬い切り口でなく糸のほつれにする）
-        fixed4 SC_GirthColor(float3 p, float3 a, float3 b, float3 colX, float3 colY, float3 colZ)
+        fixed4 SC_GirthColorStop(float3 p, float3 a, float3 b, float3 colX, float3 colY, float3 colZ,
+                                 bool earlyStop, float stopAlpha)
         {
             float3 lp     = mul(unity_WorldToObject, float4(p, 1.0)).xyz;
             float3 q      = (abs(lp) - 0.5) * float3(length(colX), length(colY), length(colZ));   // 箱の面までの距離 m（負 = 内側）
@@ -730,7 +785,12 @@ Shader "mecaota/CocoonDecal"
             float  h      = saturate(dot(p - a, ba) / max(dot(ba, ba), 1e-8));
             float3 n      = p - (a + ba * h);
             float3 N      = (dot(n, n) > 1e-10) ? normalize(n) : normalize(colY);
-            return SC_ShadeCocoonAtExUnclipped(lp, p, N, colX, colY, edge01);
+            return SC_ShadeCocoonAtExUnclippedStop(lp, p, N, colX, colY, edge01, earlyStop, stopAlpha);
+        }
+
+        fixed4 SC_GirthColor(float3 p, float3 a, float3 b, float3 colX, float3 colY, float3 colZ)
+        {
+            return SC_GirthColorStop(p, a, b, colX, colY, colZ, false, 2.0);
         }
 
         // 筒の奥に描くものが無いとき用: 透明なら捨てる
@@ -934,15 +994,83 @@ Shader "mecaota/CocoonDecal"
                 o.pos = float4(0, 0, 0, 0);
             return o;
         }
-        // Pass 6（太さをそろえた繭のうち、繭プロジェクターの目印が無い画素）用。
-        // 太さをそろえない・繭プロジェクターと組んでいない（目印を見ない。Pass 2 / 3 が全部の画素で筒も描く）・
-        // まとめ描きの繭は、頂点で三角形を潰す
+        // Pass 6 用（受け手モード時の輪郭の外の筒）。受け手モードでないときは Pass 2 / 3 が輪郭の外も描くため潰す。鏡内ジャック中も Pass 3 に合わせて潰す
         v2f_d vertGirth(appdata_d v)
         {
             v2f_d o = vert(v);
-            if (_EvenGirth <= 0.001 || _GlueStencilRef < 0.5 || SCG_Lead() || SCG_Hidden())
+            if (_EvenGirth <= 0.001 || !SC_GlueReceiverMode() || SCG_Lead() || SCG_Hidden()
+                || (SC_IsInMirror() && SC_DecalJackActive()))
                 o.pos = float4(0.0, 0.0, 0.0, 0.0);
             return o;
+        }
+        // Pass 7 用（鏡の外だけ。Pass 2 と同じ画素の筒の深度。受け手モードでないときは輪郭の外も書く。鏡の中では書かない）
+        v2f_d vertGirthDepth(appdata_d v)
+        {
+            v2f_d o = vert(v);
+            if (_EvenGirthZWrite < 0.5 || _EvenGirth <= 0.001 || SCG_Lead() || SCG_Hidden()
+                || SC_IsInMirror())
+                o.pos = float4(0.0, 0.0, 0.0, 0.0);
+            return o;
+        }
+        // Pass 8 用（鏡の外だけ。受け手モード時の輪郭の外の筒の深度。受け手モードでないと Pass 7 と二重になるため潰す。鏡の中では書かない）
+        v2f_d vertGirthDepthOutside(appdata_d v)
+        {
+            v2f_d o = vert(v);
+            if (_EvenGirthZWrite < 0.5 || _EvenGirth <= 0.001 || !SC_GlueReceiverMode() || SCG_Lead() || SCG_Hidden()
+                || SC_IsInMirror())
+                o.pos = float4(0.0, 0.0, 0.0, 0.0);
+            return o;
+        }
+        // Pass 7 / 8 共通の筒の深度出力（鏡の外だけ）
+        fixed4 SC_FragGirthDepth(v2f_d i, bool matchPass2, out float outDepth)
+        {
+            UNITY_SETUP_INSTANCE_ID(i);
+            UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+
+            outDepth = UNITY_NEAR_CLIP_VALUE;
+
+            float3 girA, girB;
+            float  girR;
+            if (_EvenGirthZWrite < 0.5 || !SC_GirthCapsule(girA, girB, girR)) discard;
+            float3 camFwd  = -UNITY_MATRIX_V[2].xyz;
+            float3 rayPerZ = i.worldDir / max(dot(i.worldDir, camFwd), 1e-5);
+            float  zGirth  = SC_GirthDepth(rayPerZ, girA, girB, girR);
+            if (zGirth > 1e5) discard;
+
+            // 深度テクスチャにだけ写る手前の物で色パスが描かない画素に深度を残さない
+            float2 screenUV = i.screenPos.xy / max(i.screenPos.w, 1e-5);
+            float  rawDepth = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_CameraDepthTexture, SC_DEPTH_UV(screenUV)).r;
+            #if defined(UNITY_REVERSED_Z)
+                bool hasDepth = (rawDepth > 1e-7);
+            #else
+                bool hasDepth = (rawDepth < 1.0 - 1e-7);
+            #endif
+            if (hasDepth)
+            {
+                // 深度の戻し方を色のパス（Pass 2 / 6）とそろえる
+                float eyeZ = matchPass2 ? LinearEyeDepth(rawDepth)
+                                        : SC_EyeDepthOblique(screenUV, rawDepth);
+                if (eyeZ <= zGirth) discard;
+            }
+
+            float3 wp   = _WorldSpaceCameraPos + rayPerZ * zGirth;
+            float  zBuf;
+            if (!SC_WorldClipDepth(wp, zBuf)) discard;
+            float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);
+            float3 colY = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
+            float3 colZ = float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22);
+            if (SC_GirthColorStop(wp, girA, girB, colX, colY, colZ, true, SCG_SHELL_DEPTH_ALPHA + 1e-5).a < SCG_SHELL_DEPTH_ALPHA) discard;
+
+            outDepth = zBuf;
+            return 0;
+        }
+        fixed4 fragGirthDepth(v2f_d i, out float outDepth : SV_Depth) : SV_Target
+        {
+            return SC_FragGirthDepth(i, true, outDepth);
+        }
+        fixed4 fragGirthDepthOutside(v2f_d i, out float outDepth : SV_Depth) : SV_Target
+        {
+            return SC_FragGirthDepth(i, false, outDepth);
         }
         ENDCG
 
@@ -1148,7 +1276,7 @@ Shader "mecaota/CocoonDecal"
                 float3 worldPos = _WorldSpaceCameraPos + rayPerZ * eyeZ;
                 float3 localPos = mul(unity_WorldToObject, float4(worldPos, 1.0)).xyz;
                 // 筒が見えている面より手前にあるか（奥なら、筒は手前の物に隠れている）
-                bool   girthFront = zGirth < eyeZ;
+                bool   girthFront = (zGirth < 1e5) && (zGirth < eyeZ);
 
                 // グループの代表（CocoonGroupLinker）は、自分の円筒の代わりに
                 // 「くっついた仲間それぞれの円筒の和」の中を巻く
@@ -1412,7 +1540,7 @@ Shader "mecaota/CocoonDecal"
                 // 筒が見えている面より手前なら筒を描く（鏡の中の体の繭には厚みが無いので、見えている面と比べるだけでよい）
                 // 筒が透明な所（隙間・ほつれ）は、奥の体の繭を描く
                 float  eyeZ = hasDepth ? SC_EyeDepthOblique(screenUV, rawDepth) : 1e6;
-                if (zGirth < eyeZ)
+                if (zGirth < 1e5 && zGirth < eyeZ)
                 {
                     fixed4 gc = SC_GirthColor(_WorldSpaceCameraPos + rayPerZ * zGirth, girA, girB, colX, colY, colZ);
                     if (gc.a > 0.001) return gc;
@@ -1521,7 +1649,7 @@ Shader "mecaota/CocoonDecal"
         // ステンシル: (stencil & _GlueStencilReadMask) == 0 = 目印 32 も、ジャック 128・糸の芯 64・蜘蛛の体 16 も無い画素。
         //   目印のある画素は Pass 2 / 3 が「体の繭と筒の手前の方」を描くので、画素をちょうど分け合う。
         // 通常の視点もミラーも、このパス 1 つで描く（深さはミラーの斜めの近クリップ面でも正しい SC_EyeDepthOblique で戻す）。
-        // 繭プロジェクターと組まない（_GlueStencilRef 0）ときは、Pass 2 / 3 が全部の画素で筒も描くので、頂点で潰す（vertGirth）。
+        // 受け手モードでない（(_GlueStencilRef & _GlueStencilReadMask) == 0）ときは、Pass 2 / 3 が輪郭の外の筒も描くので、頂点で潰す（vertGirth）。
         Pass
         {
             Name "EVEN_GIRTH"
@@ -1570,6 +1698,59 @@ Shader "mecaota/CocoonDecal"
                 float3 colZ = float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22);
                 return SC_ShadeGirthAt(_WorldSpaceCameraPos + rayPerZ * zGirth, girA, girB, colX, colY, colZ);
             }
+            ENDCG
+        }
+
+        // ================= Pass 7 / 8: 太さをそろえた繭（筒）の深度 =================
+        // 鏡の外だけで深度を書く。鏡の中では書かない（鏡の中で繭が重なると、奥の繭の筒が体の形に抜けて見えるため）。
+        // 色のパス（Pass 2 と Pass 6）とステンシル条件を一致させるため 2 パスに分ける。
+        // 受け手モードでない（既定 Ref 0 など）ときは Pass 7 が輪郭の外の筒の深度も書き、Pass 8 は頂点で潰れる。
+        // 受け手モード時のみ Pass 7 が目印あり画素、Pass 8 が目印なし（輪郭の外）画素を受け持つ。
+        Pass
+        {
+            Name "EVEN_GIRTH_DEPTH"
+            Tags { "LightMode" = "ForwardBase" }
+            ColorMask 0
+            ZWrite On
+            ZTest  LEqual
+            Cull   Front
+            Stencil
+            {
+                Ref       [_GlueStencilRef]
+                ReadMask  [_GlueStencilReadMask]
+                WriteMask 0
+                Comp      Equal
+            }
+            CGPROGRAM
+            #pragma vertex   vertGirthDepth
+            #pragma fragment fragGirthDepth
+            #pragma target   3.5
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local SC_SURFACE_NET
+            ENDCG
+        }
+
+        Pass
+        {
+            Name "EVEN_GIRTH_DEPTH_OUTSIDE"
+            Tags { "LightMode" = "ForwardBase" }
+            ColorMask 0
+            ZWrite On
+            ZTest  LEqual
+            Cull   Front
+            Stencil
+            {
+                Ref       0
+                ReadMask  [_GlueStencilReadMask]
+                WriteMask 0
+                Comp      Equal
+            }
+            CGPROGRAM
+            #pragma vertex   vertGirthDepthOutside
+            #pragma fragment fragGirthDepthOutside
+            #pragma target   3.5
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local SC_SURFACE_NET
             ENDCG
         }
     }
