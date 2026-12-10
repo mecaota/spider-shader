@@ -49,7 +49,7 @@
 //
 //  ★ 太さをそろえる（_EvenGirth、2026-10-25）: 体に沿って巻いた繭はミイラのように見えるので、
 //     体の一番太い所に合わせた「太さのそろった筒」（両端が丸いカプセル）を体の繭と重ね、手前の方を描く。
-//     0 で今までどおり、1 で体全体が筒の中に入る。筒は式で交点を求めるので、体の輪郭の外にも描ける。
+//     0 で今までどおり、1 で大部分が筒の中に入る（丸い両端や、駆動スクリプト無しの箱の円柱でははみ出すことがある）。筒は式で交点を求めるので、体の輪郭の外にも描ける。
 //     筒の位置と太さは繭プロジェクターの駆動スクリプトが骨から渡す（渡されていないときは、この箱の円柱）。
 //     受け手モード（(_GlueStencilRef & _GlueStencilReadMask) != 0）のときは、目印の無い画素の筒を Pass 6（EVEN_GIRTH）が描く。
 //     _EvenGirthZWrite を ON にすると Pass 7（EVEN_GIRTH_DEPTH）と、受け手モード時は Pass 8（EVEN_GIRTH_DEPTH_OUTSIDE）が筒の濃い所だけ深度を書き、後に描く半透明物と前後が合う。
@@ -143,7 +143,7 @@ Shader "mecaota/CocoonDecal"
         _GlueThickness      ("糸の厚み m 輪郭の外への膨張 (Glue Thickness)", Range(0, 0.2)) = 0.06
 
         // 体に沿って巻く（ミイラのよう）か、体の一番太い所に合わせた太さのそろった繭にするか（2026-10-25）。
-        // 0 = 今までどおり体に沿う。1 = 一番太い所の太さの筒（両端は丸い）で体全体を包む。間は筒が少しずつ太る。
+        // 0 = 今までどおり体に沿う。1 = 一番太い所の太さの筒（両端は丸い）で大部分を包む（丸い両端や箱の円柱でははみ出すことがある）。間は筒が少しずつ太る。
         // 筒の位置と太さは、繭プロジェクターの駆動スクリプト（Cocoon Renderer にこの箱を入れたとき）が骨から毎フレーム渡す
         // （_EvenGirthA / _EvenGirthB）。渡されていないときは、この箱の円柱を、箱からはみ出さない太さに収めて筒にする
         [Header(Even Girth)]
@@ -605,7 +605,7 @@ Shader "mecaota/CocoonDecal"
         // 筒の半径 = _EvenGirth ×（一番太い所の半径 + 足し引き + 糸の厚み）なので、
         //   0   … 筒が無い（今までどおり）
         //   途中 … 細い所（首・脚の間・足首）から先に筒で埋まり、太い所はまだ体の形が見える
-        //   1   … 体の繭がすべて筒の中に入り、太さのそろった繭になる
+        //   1   … 体の繭の大部分が筒の中に入る（丸い両端や、駆動スクリプト無しの箱の円柱でははみ出すことがある）
         // 筒は深度テクスチャを使わずに式で交点を求めるので、体の輪郭の外（脚の間の背景など）にも描ける。
         // 見えている面の深さと比べて、筒より手前に物（柱・他の人）がある画素には描かない。
         // 帯の模様は角度と高さで決まる（SC_ShadeCocoonAtEx）ので、体の繭と筒の境目でも帯が続く。
@@ -1043,9 +1043,16 @@ Shader "mecaota/CocoonDecal"
             #else
                 bool hasDepth = (rawDepth < 1.0 - 1e-7);
             #endif
-            if (hasDepth && SC_EyeDepthOblique(screenUV, rawDepth) <= zGirth) discard;
+            bool inMirror = SC_IsInMirror();
+            if (hasDepth)
+            {
+                // 深度の戻し方を色のパス（Pass 2 / 3 / 6）とそろえる
+                float eyeZ = (checkMirrorFront && !inMirror) ? LinearEyeDepth(rawDepth)
+                                                             : SC_EyeDepthOblique(screenUV, rawDepth);
+                if (eyeZ <= zGirth) discard;
+            }
 
-            if (checkMirrorFront && SC_IsInMirror())
+            if (checkMirrorFront && inMirror)
             {
                 // 鏡内の色パス（Pass 3）は Cull Back のため、箱の中や表の面が切れる画素では描かない
                 float3 rayO = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1.0)).xyz;
