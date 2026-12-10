@@ -241,7 +241,7 @@ Shader "mecaota/CocoonDecal"
         // （アバター等）と衝突する場合にワールド側で付け替えられるようにする。
         // 本体とデカールの両マテリアルで同じ値に揃えること。
         [IntRange] _StencilRef ("ステンシル ビット (Stencil Bit)", Range(0, 255)) = 128
-        // 体表の glue（Pass 2/3）を描く画素のステンシル条件: (stencil & ReadMask) == Ref。
+        // 体表の glue（Pass 2/3）を描く画素のステンシル条件: (stencil & ReadMask) == (Ref & ReadMask)。
         //   既定 Ref 0 / ReadMask 208 = ジャックのビット(_StencilRef 128)、蜘蛛糸の芯のビット
         //   （SpiderSilk の _SilkStencilBit 64）、蜘蛛の体のビット 16 のどれも立っていない画素に描く。
         //   糸は繭より先に描かれ、芯にビット 64 を立てる。蜘蛛の体（Chaise の皮膚・spider.mat 系の体）は
@@ -250,7 +250,7 @@ Shader "mecaota/CocoonDecal"
         //   Projector マスク（CocoonProjector）と組むギミックは Ref 32 / ReadMask 240
         //   = 受け手ビット 32 が立ち、かつ 128 / 64 / 16 が立っていない画素だけに描く（床・壁へ漏れない）。
         //   どれかのビットを付け替えたら本体・デカール・糸・マスク・蜘蛛の体のマテリアルで揃えること。
-        [IntRange] _GlueStencilRef      ("glue を描く画素のステンシル値 0=従来 32=繭プロジェクター (Glue Stencil Ref)", Range(0, 255)) = 0
+        [IntRange] _GlueStencilRef      ("glue を描く画素のステンシル値 Ref&ReadMask=0で従来 32=繭プロジェクター (Glue Stencil Ref)", Range(0, 255)) = 0
         [IntRange] _GlueStencilReadMask ("glue のステンシル比較ビット 208=ジャック+糸+蜘蛛の体 240=+受け手 (Glue Stencil ReadMask)", Range(0, 255)) = 208
 
         // エディタ専用: 質感の継承元（蜘蛛糸マテリアル）の目印。描画には使わない（HLSL では宣言しない）。
@@ -973,11 +973,12 @@ Shader "mecaota/CocoonDecal"
                 o.pos = float4(0, 0, 0, 0);
             return o;
         }
-        // Pass 6 用（受け手モード時の輪郭の外の筒）。受け手モードでないときは Pass 2 / 3 が輪郭の外も描くため潰す
+        // Pass 6 用（受け手モード時の輪郭の外の筒）。受け手モードでないときは Pass 2 / 3 が輪郭の外も描くため潰す。鏡内ジャック中も Pass 3 に合わせて潰す
         v2f_d vertGirth(appdata_d v)
         {
             v2f_d o = vert(v);
-            if (_EvenGirth <= 0.001 || !SC_GlueReceiverMode() || SCG_Lead() || SCG_Hidden())
+            if (_EvenGirth <= 0.001 || !SC_GlueReceiverMode() || SCG_Lead() || SCG_Hidden()
+                || (SC_IsInMirror() && SC_DecalJackActive()))
                 o.pos = float4(0.0, 0.0, 0.0, 0.0);
             return o;
         }
@@ -990,11 +991,12 @@ Shader "mecaota/CocoonDecal"
                 o.pos = float4(0.0, 0.0, 0.0, 0.0);
             return o;
         }
-        // Pass 8 用（受け手モード時の輪郭の外の筒の深度。受け手モードでないと Pass 7 と二重になるため潰す）
+        // Pass 8 用（受け手モード時の輪郭の外の筒の深度）。受け手モードでないと Pass 7 と二重になるため潰す。鏡内ジャック中も Pass 6 / 7 に合わせて潰す
         v2f_d vertGirthDepthOutside(appdata_d v)
         {
             v2f_d o = vert(v);
-            if (_EvenGirthZWrite < 0.5 || _EvenGirth <= 0.001 || !SC_GlueReceiverMode() || SCG_Lead() || SCG_Hidden())
+            if (_EvenGirthZWrite < 0.5 || _EvenGirth <= 0.001 || !SC_GlueReceiverMode() || SCG_Lead() || SCG_Hidden()
+                || (SC_IsInMirror() && SC_DecalJackActive()))
                 o.pos = float4(0.0, 0.0, 0.0, 0.0);
             return o;
         }
