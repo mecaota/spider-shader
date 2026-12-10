@@ -381,7 +381,16 @@ public class SpiderCocoonShaderGUI : ShaderGUI
                     // ドロワー無し: 型どおりの既定描画（装飾は適用されない）
                     editor.DefaultShaderProperty(prop, prop.displayName);
                     if (!string.IsNullOrEmpty(tooltip))
-                        GUI.Label(GUILayoutUtility.GetLastRect(), new GUIContent(string.Empty, tooltip), GUIStyle.none);
+                    {
+                        try
+                        {
+                            Rect lr = GUILayoutUtility.GetLastRect();
+                            lr.width = Mathf.Min(lr.width, EditorGUIUtility.labelWidth);
+                            GUI.Label(lr, new GUIContent(string.Empty, tooltip), GUIStyle.none);
+                        }
+                        catch (ExitGUIException) { throw; }
+                        catch { }
+                    }
                 }
                 return;
             }
