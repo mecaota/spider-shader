@@ -52,6 +52,7 @@
 //     0 で今までどおり、1 で体全体が筒の中に入る。筒は式で交点を求めるので、体の輪郭の外にも描ける。
 //     筒の位置と太さは繭プロジェクターの駆動スクリプトが骨から渡す（渡されていないときは、この箱の円柱）。
 //     繭プロジェクターの目印の無い画素の筒は Pass 6（EVEN_GIRTH）が描く。
+//     _EvenGirthZWrite を ON にすると Pass 7（EVEN_GIRTH_DEPTH）が筒の濃い所だけ深度を書き、後に描く半透明物と前後が合う。
 //
 //  ★ 軽量化（2026-10-14。見た目は変えずに、描かれない画素の計算を省く。詳しくは README の「描画の軽量化」）:
 //     - Pass 2 は鏡の中、Pass 3 は鏡の外で、頂点の段階で三角形を潰す（フラグメントを出さない）。
@@ -147,6 +148,7 @@ Shader "mecaota/CocoonDecal"
         // （_EvenGirthA / _EvenGirthB）。渡されていないときは、この箱の円柱を、箱からはみ出さない太さに収めて筒にする
         [Header(Even Girth)]
         _EvenGirth          ("太さをそろえる 0=体に沿う 1=均一な繭 (Even Girth)", Range(0, 1)) = 0
+        [ToggleUI] _EvenGirthZWrite ("筒の奥行きを書く (Even Girth ZWrite)", Float) = 0
         [HideInInspector] _EvenGirthA ("Even Girth Bottom xyz (script)", Vector) = (0, 0, 0, 0)
         [HideInInspector] _EvenGirthB ("Even Girth Top xyz w=Radius (script)", Vector) = (0, 0, 0, 0)
 
@@ -593,6 +595,7 @@ Shader "mecaota/CocoonDecal"
         // まとめ描き（CocoonGroupLinker）の繭では使わない。
         // ---------------------------------------------------------------------
         float  _EvenGirth;
+        float  _EvenGirthZWrite;
         static const float _EvenGirthMargin = 0.02;
         float4 _EvenGirthA;       // xyz = 筒の下端（ワールド）
         float4 _EvenGirthB;       // xyz = 筒の上端、w = 体の一番太い所の半径 m（0 以下 = 渡されていない）
@@ -721,7 +724,8 @@ Shader "mecaota/CocoonDecal"
         // （筒の隙間・ほつれた所では、呼ぶ側が奥の体の繭を描けるように）。
         // 陰影の向きは筒の面の向き（軸の線分の一番近い点から外向き）なので、丸い両端も丸く見える。
         // ほつれは箱の面の近くだけ（筒が箱からはみ出して切れる所を、硬い切り口でなく糸のほつれにする）
-        fixed4 SC_GirthColor(float3 p, float3 a, float3 b, float3 colX, float3 colY, float3 colZ)
+        fixed4 SC_GirthColorStop(float3 p, float3 a, float3 b, float3 colX, float3 colY, float3 colZ,
+                                 bool earlyStop, float stopAlpha)
         {
             float3 lp     = mul(unity_WorldToObject, float4(p, 1.0)).xyz;
             float3 q      = (abs(lp) - 0.5) * float3(length(colX), length(colY), length(colZ));   // 箱の面までの距離 m（負 = 内側）
@@ -730,7 +734,12 @@ Shader "mecaota/CocoonDecal"
             float  h      = saturate(dot(p - a, ba) / max(dot(ba, ba), 1e-8));
             float3 n      = p - (a + ba * h);
             float3 N      = (dot(n, n) > 1e-10) ? normalize(n) : normalize(colY);
-            return SC_ShadeCocoonAtExUnclipped(lp, p, N, colX, colY, edge01);
+            return SC_ShadeCocoonAtExUnclippedStop(lp, p, N, colX, colY, edge01, earlyStop, stopAlpha);
+        }
+
+        fixed4 SC_GirthColor(float3 p, float3 a, float3 b, float3 colX, float3 colY, float3 colZ)
+        {
+            return SC_GirthColorStop(p, a, b, colX, colY, colZ, false, 2.0);
         }
 
         // 筒の奥に描くものが無いとき用: 透明なら捨てる
@@ -941,6 +950,14 @@ Shader "mecaota/CocoonDecal"
         {
             v2f_d o = vert(v);
             if (_EvenGirth <= 0.001 || _GlueStencilRef < 0.5 || SCG_Lead() || SCG_Hidden())
+                o.pos = float4(0.0, 0.0, 0.0, 0.0);
+            return o;
+        }
+        // Pass 7 用: 体の画素でも輪郭の外でも同じ筒の深度を書くため _GlueStencilRef は見ない
+        v2f_d vertGirthDepth(appdata_d v)
+        {
+            v2f_d o = vert(v);
+            if (_EvenGirthZWrite < 0.5 || _EvenGirth <= 0.001 || SCG_Lead() || SCG_Hidden())
                 o.pos = float4(0.0, 0.0, 0.0, 0.0);
             return o;
         }
@@ -1569,6 +1586,61 @@ Shader "mecaota/CocoonDecal"
                 float3 colY = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
                 float3 colZ = float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22);
                 return SC_ShadeGirthAt(_WorldSpaceCameraPos + rayPerZ * zGirth, girA, girB, colX, colY, colZ);
+            }
+            ENDCG
+        }
+
+        // ================= Pass 7: 太さをそろえた繭（筒）の深度 =================
+        // ステンシルは見ず、体の画素でも輪郭の外でも筒の濃い所だけ深度を書く（後に描く半透明物と前後を合わせるため）
+        Pass
+        {
+            Name "EVEN_GIRTH_DEPTH"
+            Tags { "LightMode" = "ForwardBase" }
+            ColorMask 0
+            ZWrite On
+            ZTest  LEqual
+            Cull   Front
+            CGPROGRAM
+            #pragma vertex   vertGirthDepth
+            #pragma fragment fragGirthDepth
+            #pragma target   3.5
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local SC_SURFACE_NET
+            fixed4 fragGirthDepth(v2f_d i, out float outDepth : SV_Depth) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+
+                outDepth = UNITY_NEAR_CLIP_VALUE;
+
+                float3 girA, girB;
+                float  girR;
+                if (_EvenGirthZWrite < 0.5 || !SC_GirthCapsule(girA, girB, girR)) discard;
+                float3 camFwd  = -UNITY_MATRIX_V[2].xyz;
+                float3 rayPerZ = i.worldDir / max(dot(i.worldDir, camFwd), 1e-5);
+                float  zGirth  = SC_GirthDepth(rayPerZ, girA, girB, girR);
+                if (zGirth > 1e5) discard;
+
+                float3 wp   = _WorldSpaceCameraPos + rayPerZ * zGirth;
+                float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);
+                float3 colY = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
+                float3 colZ = float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22);
+                if (SC_GirthColorStop(wp, girA, girB, colX, colY, colZ, true, SCG_SHELL_DEPTH_ALPHA + 1e-5).a < SCG_SHELL_DEPTH_ALPHA) discard;
+
+                float4 clipPos = UnityWorldToClipPos(wp);
+                if (clipPos.w <= 1e-4)
+                {
+                    outDepth = UNITY_NEAR_CLIP_VALUE;
+                }
+                else
+                {
+                    float zBuf = clipPos.z / clipPos.w;
+                #if !defined(UNITY_REVERSED_Z)
+                    zBuf = zBuf * 0.5 + 0.5;
+                #endif
+                    outDepth = saturate(zBuf);
+                }
+                return 0;
             }
             ENDCG
         }
