@@ -1591,7 +1591,8 @@ Shader "mecaota/CocoonDecal"
         }
 
         // ================= Pass 7: 太さをそろえた繭（筒）の深度 =================
-        // ステンシルは見ず、体の画素でも輪郭の外でも筒の濃い所だけ深度を書く（後に描く半透明物と前後を合わせるため）
+        // Pass 2/3/6 が筒を描かない画素（ジャック 128・糸の芯 64・蜘蛛の体 16）では書かない（見えない壁を防ぐ）。
+        // ビット 32 は見ず、体の画素でも輪郭の外でも筒の濃い所だけ深度を書く（後に描く半透明物と前後を合わせるため）
         Pass
         {
             Name "EVEN_GIRTH_DEPTH"
@@ -1600,6 +1601,13 @@ Shader "mecaota/CocoonDecal"
             ZWrite On
             ZTest  LEqual
             Cull   Front
+            Stencil
+            {
+                Ref       0
+                ReadMask  208
+                WriteMask 0
+                Comp      Equal
+            }
             CGPROGRAM
             #pragma vertex   vertGirthDepth
             #pragma fragment fragGirthDepth
@@ -1628,18 +1636,14 @@ Shader "mecaota/CocoonDecal"
                 if (SC_GirthColorStop(wp, girA, girB, colX, colY, colZ, true, SCG_SHELL_DEPTH_ALPHA + 1e-5).a < SCG_SHELL_DEPTH_ALPHA) discard;
 
                 float4 clipPos = UnityWorldToClipPos(wp);
-                if (clipPos.w <= 1e-4)
-                {
-                    outDepth = UNITY_NEAR_CLIP_VALUE;
-                }
-                else
-                {
-                    float zBuf = clipPos.z / clipPos.w;
+                if (clipPos.w <= 1e-4) discard;
+                float zBuf = clipPos.z / clipPos.w;
                 #if !defined(UNITY_REVERSED_Z)
                     zBuf = zBuf * 0.5 + 0.5;
                 #endif
-                    outDepth = saturate(zBuf);
-                }
+                // 近クリップ面より手前などの範囲外を最前面に丸めて見えない壁にしない
+                if (zBuf < 0.0 || zBuf > 1.0) discard;
+                outDepth = zBuf;
                 return 0;
             }
             ENDCG
