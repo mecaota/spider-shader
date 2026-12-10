@@ -52,7 +52,7 @@
 //     0 で今までどおり、1 で体全体が筒の中に入る。筒は式で交点を求めるので、体の輪郭の外にも描ける。
 //     筒の位置と太さは繭プロジェクターの駆動スクリプトが骨から渡す（渡されていないときは、この箱の円柱）。
 //     繭プロジェクターの目印の無い画素の筒は Pass 6（EVEN_GIRTH）が描く。
-//     _EvenGirthZWrite を ON にすると Pass 7（EVEN_GIRTH_DEPTH）が筒の濃い所だけ深度を書き、後に描く半透明物と前後が合う。
+//     _EvenGirthZWrite を ON にすると Pass 7（EVEN_GIRTH_DEPTH）と Pass 8（EVEN_GIRTH_DEPTH_OUTSIDE）が筒の濃い所だけ深度を書き、後に描く半透明物と前後が合う。
 //
 //  ★ 軽量化（2026-10-14。見た目は変えずに、描かれない画素の計算を省く。詳しくは README の「描画の軽量化」）:
 //     - Pass 2 は鏡の中、Pass 3 は鏡の外で、頂点の段階で三角形を潰す（フラグメントを出さない）。
@@ -252,8 +252,6 @@ Shader "mecaota/CocoonDecal"
         //   どれかのビットを付け替えたら本体・デカール・糸・マスク・蜘蛛の体のマテリアルで揃えること。
         [IntRange] _GlueStencilRef      ("glue を描く画素のステンシル値 0=従来 32=繭プロジェクター (Glue Stencil Ref)", Range(0, 255)) = 0
         [IntRange] _GlueStencilReadMask ("glue のステンシル比較ビット 208=ジャック+糸+蜘蛛の体 240=+受け手 (Glue Stencil ReadMask)", Range(0, 255)) = 208
-        // Pass 7 が避けるステンシルビット。ShaderGUI が _GlueStencilReadMask & ~_GlueStencilRef で自動同期する
-        [HideInInspector] _EvenGirthDepthStencilReadMask ("Even Girth Depth Stencil ReadMask (auto)", Float) = 208
 
         // エディタ専用: 質感の継承元（蜘蛛糸マテリアル）の目印。描画には使わない（HLSL では宣言しない）。
         // xyz = 継承元 .mat の GUID 先頭 18 桁（24bit ずつ）、w = 状態（0=継承元なし→蜘蛛糸シェーダーの既定値 / 2=リンクあり）。
@@ -601,7 +599,7 @@ Shader "mecaota/CocoonDecal"
         static const float _EvenGirthMargin = 0.02;
         float4 _EvenGirthA;       // xyz = 筒の下端（ワールド）
         float4 _EvenGirthB;       // xyz = 筒の上端、w = 体の一番太い所の半径 m（0 以下 = 渡されていない）
-        float  _GlueStencilRef;   // 繭プロジェクターと組んでいるか（0 でない）を頂点で見る（パス 6）
+        float  _GlueStencilRef;   // 繭プロジェクターと組んでいるか（0 でない）を頂点で見る（パス 6 / 8）
 
         // 筒（カプセル）の軸の両端 a・b と半径 r。使わないときは false
         bool SC_GirthCapsule(out float3 a, out float3 b, out float r)
@@ -975,13 +973,48 @@ Shader "mecaota/CocoonDecal"
                 o.pos = float4(0.0, 0.0, 0.0, 0.0);
             return o;
         }
-        // Pass 7 用: 体の画素でも輪郭の外でも同じ筒の深度を書くため _GlueStencilRef は見ない
+        // Pass 7 用（体の画素の筒の深度）
         v2f_d vertGirthDepth(appdata_d v)
         {
             v2f_d o = vert(v);
             if (_EvenGirthZWrite < 0.5 || _EvenGirth <= 0.001 || SCG_Lead() || SCG_Hidden())
                 o.pos = float4(0.0, 0.0, 0.0, 0.0);
             return o;
+        }
+        // Pass 8 用（輪郭の外の筒の深度。Ref 0 なら Pass 7 と同じ画素になり二重に書くため潰す）
+        v2f_d vertGirthDepthOutside(appdata_d v)
+        {
+            v2f_d o = vert(v);
+            if (_EvenGirthZWrite < 0.5 || _EvenGirth <= 0.001 || _GlueStencilRef < 0.5 || SCG_Lead() || SCG_Hidden())
+                o.pos = float4(0.0, 0.0, 0.0, 0.0);
+            return o;
+        }
+        // Pass 7 / 8 共通の筒の深度出力
+        fixed4 fragGirthDepth(v2f_d i, out float outDepth : SV_Depth) : SV_Target
+        {
+            UNITY_SETUP_INSTANCE_ID(i);
+            UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+
+            outDepth = UNITY_NEAR_CLIP_VALUE;
+
+            float3 girA, girB;
+            float  girR;
+            if (_EvenGirthZWrite < 0.5 || !SC_GirthCapsule(girA, girB, girR)) discard;
+            float3 camFwd  = -UNITY_MATRIX_V[2].xyz;
+            float3 rayPerZ = i.worldDir / max(dot(i.worldDir, camFwd), 1e-5);
+            float  zGirth  = SC_GirthDepth(rayPerZ, girA, girB, girR);
+            if (zGirth > 1e5) discard;
+
+            float3 wp   = _WorldSpaceCameraPos + rayPerZ * zGirth;
+            float  zBuf;
+            if (!SC_WorldClipDepth(wp, zBuf)) discard;
+            float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);
+            float3 colY = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
+            float3 colZ = float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22);
+            if (SC_GirthColorStop(wp, girA, girB, colX, colY, colZ, true, SCG_SHELL_DEPTH_ALPHA + 1e-5).a < SCG_SHELL_DEPTH_ALPHA) discard;
+
+            outDepth = zBuf;
+            return 0;
         }
         ENDCG
 
@@ -1612,9 +1645,8 @@ Shader "mecaota/CocoonDecal"
             ENDCG
         }
 
-        // ================= Pass 7: 太さをそろえた繭（筒）の深度 =================
-        // 色のパスが筒を描かない画素に深度を書いて奥の物が消えるのを防ぐため、受け手ビットを除いたマスクで避ける。
-        // 受け手ビットは見ず、体の画素でも輪郭の外でも筒の濃い所だけ深度を書く（後に描く半透明物と前後を合わせるため）
+        // ================= Pass 7 / 8: 太さをそろえた繭（筒）の深度 =================
+        // 色のパス（Pass 2/3 と Pass 6）とステンシル条件を一致させるため、体の画素用と輪郭の外用の 2 パスに分ける
         Pass
         {
             Name "EVEN_GIRTH_DEPTH"
@@ -1625,8 +1657,8 @@ Shader "mecaota/CocoonDecal"
             Cull   Front
             Stencil
             {
-                Ref       0
-                ReadMask  [_EvenGirthDepthStencilReadMask]
+                Ref       [_GlueStencilRef]
+                ReadMask  [_GlueStencilReadMask]
                 WriteMask 0
                 Comp      Equal
             }
@@ -1636,32 +1668,30 @@ Shader "mecaota/CocoonDecal"
             #pragma target   3.5
             #pragma multi_compile_instancing
             #pragma shader_feature_local SC_SURFACE_NET
-            fixed4 fragGirthDepth(v2f_d i, out float outDepth : SV_Depth) : SV_Target
+            ENDCG
+        }
+
+        Pass
+        {
+            Name "EVEN_GIRTH_DEPTH_OUTSIDE"
+            Tags { "LightMode" = "ForwardBase" }
+            ColorMask 0
+            ZWrite On
+            ZTest  LEqual
+            Cull   Front
+            Stencil
             {
-                UNITY_SETUP_INSTANCE_ID(i);
-                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
-
-                outDepth = UNITY_NEAR_CLIP_VALUE;
-
-                float3 girA, girB;
-                float  girR;
-                if (_EvenGirthZWrite < 0.5 || !SC_GirthCapsule(girA, girB, girR)) discard;
-                float3 camFwd  = -UNITY_MATRIX_V[2].xyz;
-                float3 rayPerZ = i.worldDir / max(dot(i.worldDir, camFwd), 1e-5);
-                float  zGirth  = SC_GirthDepth(rayPerZ, girA, girB, girR);
-                if (zGirth > 1e5) discard;
-
-                float3 wp   = _WorldSpaceCameraPos + rayPerZ * zGirth;
-                float  zBuf;
-                if (!SC_WorldClipDepth(wp, zBuf)) discard;
-                float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);
-                float3 colY = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
-                float3 colZ = float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22);
-                if (SC_GirthColorStop(wp, girA, girB, colX, colY, colZ, true, SCG_SHELL_DEPTH_ALPHA + 1e-5).a < SCG_SHELL_DEPTH_ALPHA) discard;
-
-                outDepth = zBuf;
-                return 0;
+                Ref       0
+                ReadMask  [_GlueStencilReadMask]
+                WriteMask 0
+                Comp      Equal
             }
+            CGPROGRAM
+            #pragma vertex   vertGirthDepthOutside
+            #pragma fragment fragGirthDepth
+            #pragma target   3.5
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local SC_SURFACE_NET
             ENDCG
         }
     }

@@ -142,7 +142,7 @@ Web でいえば、CSS の `backdrop-filter` のように「後ろにある物�
 
 - 体表の繭は奥行きを無視して描く（ZTest Always）ので、そのままだと手前を通る蜘蛛糸・内壁・手前にいる蜘蛛の体の上に塗ってしまいます。ステンシルの目印でそれを防いでいます。
 - ビット 16 は「蜘蛛の体」の目印です。このパッケージのシェーダーは立てません。ワールド側の蜘蛛のシェーダーが、見えている画素にビット 16 を立てると、その画素には繭を塗りません（立てるシェーダーが無ければ、従来の 192 と同じ結果です）。
-- どれかのビットを変えたら、`_GlueStencilReadMask` を合計に合わせてください（蜘蛛糸の `_SilkStencilBit` も参照）。パス 7（`EVEN_GIRTH_DEPTH`）が避けるビットは隠しプロパティ `_EvenGirthDepthStencilReadMask`（既定 208）で持ち、インスペクタ（`SpiderCocoonShaderGUI`）が `_GlueStencilReadMask` から受け手のビット（`_GlueStencilRef`）を除いた値へ自動でそろえます。**スクリプトから `_GlueStencilRef` / `_GlueStencilReadMask` を変えた場合は、`_EvenGirthDepthStencilReadMask` も `_GlueStencilReadMask & ~_GlueStencilRef` に合わせてください**。
+- どれかのビットを変えたら、`_GlueStencilReadMask` を合計に合わせてください（蜘蛛糸の `_SilkStencilBit` も参照）。筒の奥行きを書くパス（パス 7・8）も色のパスと同じステンシル条件（`_GlueStencilRef` / `_GlueStencilReadMask`）をそのまま使うので、ビットを付け替えても追加の設定は要りません。
 - アバターのシェーダーがビット 16・64・128 を立てる部位には、体表の繭が描かれません。
 
 > **0.7.0 以前から更新した場合**: `_StencilSkipMask`（既定 192）は廃止し、上の 2 項目に分けました。既定値のまま使っていたマテリアルは何もしなくて構いません（新しい既定 0 / 208 になり、蜘蛛の体のビット 16 も避けます）。`_StencilSkipMask` を 192 以外に変えていたマテリアルは、その値を `_GlueStencilReadMask` に入れ直してください（Unity は名前が変わったプロパティの値を引き継ぎません）。
@@ -267,7 +267,7 @@ Render Queue・Enable GPU Instancing・Double Sided Global Illumination（Unity 
 
 ## 描画について
 
-8 つのパスで描きます。
+9 つのパスで描きます。
 
 | パス | 名前 | 役割 |
 |---|---|---|
@@ -278,10 +278,11 @@ Render Queue・Enable GPU Instancing・Double Sided Global Illumination（Unity 
 | 4 | `GROUP_SHELL_DEPTH` | まとめ繭の奥行きを書く（代表の繭だけ） |
 | 5 | `GROUP_SHELL` | まとめ繭の色を塗る（代表の繭だけ） |
 | 6 | `EVEN_GIRTH` | [太さをそろえた](#太さをそろえる固有)繭の筒のうち、繭プロジェクターの目印が無い画素を塗る（通常の視点とミラーの両方） |
-| 7 | `EVEN_GIRTH_DEPTH` | 太さをそろえた繭の筒の奥行きを書く（濃い所だけ。通常の視点とミラーの両方） |
+| 7 | `EVEN_GIRTH_DEPTH` | 太さをそろえた繭の筒の奥行きを書く（体の画素用・濃い所だけ。通常の視点とミラーの両方） |
+| 8 | `EVEN_GIRTH_DEPTH_OUTSIDE` | 太さをそろえた繭の筒の奥行きを書く（輪郭の外・繭プロジェクターの目印が無い画素用・濃い所だけ。通常の視点とミラーの両方） |
 
-- 描画順は `Transparent` です。パス 0・1・4・5・6・7 は、使わないときは頂点の段階で潰れて何も描きません（パス 6 は「太さをそろえる」が 0 より大きく、`_GlueStencilRef` が 0 でないときだけ、パス 7 は「太さをそろえる」が 0 より大きく「筒の奥行きを書く」が ON のときだけ）。
-- パス 7 が避けるステンシルビットは隠しプロパティ `_EvenGirthDepthStencilReadMask`（既定 208）で指定し、`SpiderCocoonShaderGUI` が `_GlueStencilReadMask` から受け手のビット（`_GlueStencilRef`）を除いた値へ自動でそろえます（スクリプトから値を変えた場合は `_EvenGirthDepthStencilReadMask` も合わせます）。近クリップ面より手前の交点（クリップ範囲外）は、筒の色パス（パス 2・3・6）とパス 7 の両方で捨てます。
+- 描画順は `Transparent` です。パス 0・1・4・5・6・7・8 は、使わないときは頂点の段階で潰れて何も描きません（パス 6 は「太さをそろえる」が 0 より大きく、`_GlueStencilRef` が 0 でないときだけ。パス 7 は「太さをそろえる」が 0 より大きく「筒の奥行きを書く」が ON のときだけ。パス 8 はそれに `_GlueStencilRef` が 0 でない条件も加わります）。
+- パス 7（`EVEN_GIRTH_DEPTH`）はパス 2・3 と同じステンシル条件（`Ref [_GlueStencilRef]` / `ReadMask [_GlueStencilReadMask]`）、パス 8（`EVEN_GIRTH_DEPTH_OUTSIDE`）はパス 6 と同じステンシル条件（`Ref 0` / `ReadMask [_GlueStencilReadMask]`）をそのまま使うので、ビットを付け替えても追加の設定は要りません。近クリップ面より手前の交点（クリップ範囲外）は、筒の色パス（パス 2・3・6）と深度パス（パス 7・8）の両方で捨てます。
 - パス 2・3 も、「太さをそろえる」が 0 より大きいときは、体の繭と筒の手前の方を描きます。
 - **静的バッチングは自動で無効**になります（`DisableBatching`）。
 

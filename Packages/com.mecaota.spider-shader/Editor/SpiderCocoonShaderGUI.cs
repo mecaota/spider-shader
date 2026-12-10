@@ -197,8 +197,7 @@ public class SpiderCocoonShaderGUI : ShaderGUI
 
     public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] properties)
     {
-        // Pass 7 のステンシルマスクを Undo 付きで先に揃え、続けてシェーダーキーワードを揃える
-        SyncEvenGirthDepthStencilReadMask(materialEditor.targets, recordUndo: true);
+        // 数値とシェーダーキーワードがずれているマテリアル（スクリプトで数値だけ変えた等）は、表示したときに揃える
         foreach (var t in materialEditor.targets)
             if (t is Material tm && SyncKeywords(tm)) EditorUtility.SetDirty(tm);
 
@@ -279,8 +278,6 @@ public class SpiderCocoonShaderGUI : ShaderGUI
             materialEditor.DoubleSidedGIField();
             EditorGUI.indentLevel--;
         }
-
-        SyncEvenGirthDepthStencilReadMask(materialEditor.targets, recordUndo: true);
     }
 
     // インスペクタで値が変わったとき（Unity が全ターゲットについて呼ぶ）。
@@ -311,44 +308,14 @@ public class SpiderCocoonShaderGUI : ShaderGUI
     // 戻り値: キーワードを変えたら true（呼び出し側で SetDirty する）
     // -------------------------------------------------------------------------
     public const string SurfaceNetKeyword = "SC_SURFACE_NET";
-    public const string EvenGirthDepthStencilReadMaskProp = "_EvenGirthDepthStencilReadMask";
-
-    // Pass 7 の ReadMask は ShaderLab でビット演算できないため、_GlueStencilReadMask & ~_GlueStencilRef を隠しプロパティへ同期する
-    public static bool SyncEvenGirthDepthStencilReadMask(Material material, bool recordUndo = false)
-    {
-        if (material == null || !material.HasProperty(EvenGirthDepthStencilReadMaskProp)) return false;
-        bool hasRef  = material.HasProperty("_GlueStencilRef");
-        bool hasMask = material.HasProperty("_GlueStencilReadMask");
-        if (!hasRef && !hasMask) return false;
-        if (material.IsPropertyLockedByAncestor(EvenGirthDepthStencilReadMaskProp)) return false;
-
-        int readMask = hasMask ? Mathf.RoundToInt(material.GetFloat("_GlueStencilReadMask")) : 0;
-        int refVal   = hasRef  ? Mathf.RoundToInt(material.GetFloat("_GlueStencilRef"))      : 0;
-        int expected = (readMask & ~refVal) & 255;
-
-        if (material.GetFloat(EvenGirthDepthStencilReadMaskProp) == (float)expected) return false;
-        if (recordUndo) Undo.RecordObject(material, "Sync Even Girth Depth Stencil ReadMask");
-        material.SetFloat(EvenGirthDepthStencilReadMaskProp, expected);
-        return true;
-    }
-
-    private static void SyncEvenGirthDepthStencilReadMask(UnityEngine.Object[] targets, bool recordUndo)
-    {
-        if (targets == null) return;
-        foreach (var t in targets)
-            if (t is Material tm && SyncEvenGirthDepthStencilReadMask(tm, recordUndo))
-                EditorUtility.SetDirty(tm);
-    }
 
     public static bool SyncKeywords(Material material)
     {
         // 糸の網: 配列から枚数と種類を入れ、_DrapeEnable とキーワード _NET_DRAPE をそろえる
         if (SpiderSilkNetMaterial.IsNet(material)) return SpiderSilkNetMaterial.SyncNet(material);
-        if (material == null) return false;
-        bool changed = SyncEvenGirthDepthStencilReadMask(material);
-        if (!material.HasProperty("_SurfaceStyle")) return changed;
+        if (material == null || !material.HasProperty("_SurfaceStyle")) return false;
         bool net = material.GetFloat("_SurfaceStyle") > 0.5f;
-        if (material.IsKeywordEnabled(SurfaceNetKeyword) == net) return changed;
+        if (material.IsKeywordEnabled(SurfaceNetKeyword) == net) return false;
         if (net) material.EnableKeyword(SurfaceNetKeyword);
         else     material.DisableKeyword(SurfaceNetKeyword);
         return true;
