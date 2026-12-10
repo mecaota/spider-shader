@@ -100,12 +100,11 @@ float SCG_GroupSD(float3 p)
     return d;
 }
 
-// 点 p を巻いている骨の軸（単独は自分、代表は p を一番内側に含む仲間の軸）
-void SCG_OwnerAxis(float3 p, out float3 c, out float3 ax)
+// 描く範囲までの距離と、一番内側に含む仲間の軸を 1 回のループで求める（代表用）
+float SCG_GroupSDAndAxis(float3 p, out float3 c, out float3 ax)
 {
     c  = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
     ax = normalize(float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21));
-    if (!SCG_Lead()) return;
     int   n    = (int)_GroupMemCount;
     float best = 1e3;
     [loop]
@@ -122,6 +121,19 @@ void SCG_OwnerAxis(float3 p, out float3 c, out float3 ax)
             ax = (hl > 1e-6) ? _GroupMemB[k].xyz / hl : ax;
         }
     }
+    return best;
+}
+
+// 点 p を巻いている骨の軸（単独は自分、代表は p を一番内側に含む仲間の軸）
+void SCG_OwnerAxis(float3 p, out float3 c, out float3 ax)
+{
+    if (SCG_Lead())
+    {
+        SCG_GroupSDAndAxis(p, c, ax);
+        return;
+    }
+    c  = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
+    ax = normalize(float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21));
 }
 
 // 体表の向き n（カメラ側を向いた世界法線）が、巻いている骨の軸から見て外向きか。
@@ -138,23 +150,48 @@ bool SCG_FacingOK(float3 p, float3 n)
     return dot(n, rad / l) >= _WrapFacing;
 }
 
+// 軸 (c, ax) に対するカメラの垂直方向と、軸沿い視線で緩めたしきい値（判定不要なら false）
+bool SCG_FrontSideSetup(float3 c, float3 ax, out float3 vcDir, out float th)
+{
+    vcDir = float3(0.0, 0.0, 0.0);
+    th    = -1.0;
+    if (_WrapFrontOnly <= -0.999) return false;
+    float3 cam = SC_MonoCameraPos() - c;
+    float3 vc  = cam - ax * dot(cam, ax);
+    float  lc  = length(vc);
+    if (lc < 1e-4) return false;
+    float s = lc / max(length(cam), 1e-4);
+    th = lerp(-1.0, _WrapFrontOnly, saturate((s - 0.05) / 0.15));
+    if (th <= -0.999) return false;
+    vcDir = vc / lc;
+    return true;
+}
+
+bool SCG_FrontSideTest(float3 p, float3 c, float3 ax, float3 vcDir, float th)
+{
+    float3 d   = p - c;
+    float3 rad = d - ax * dot(d, ax);
+    float  lr  = length(rad);
+    if (lr < 1e-4) return true;
+    return dot(rad / lr, vcDir) >= th;
+}
+
+bool SCG_FrontSideOKAt(float3 p, float3 c, float3 ax)
+{
+    float3 vcDir;
+    float  th;
+    if (!SCG_FrontSideSetup(c, ax, vcDir, th)) return true;
+    return SCG_FrontSideTest(p, c, ax, vcDir, th);
+}
+
 // 点 p が巻いている骨の軸よりカメラ側にあるか（_WrapFrontOnly。-1 で無効）。
-// 左右の目で判定が割れないよう両目の中点を使い、軸に沿った視線では通す
+// 左右の目で判定が割れないよう両目の中点を使い、軸に沿った視線ではしきい値を緩める
 bool SCG_FrontSideOK(float3 p)
 {
     if (_WrapFrontOnly <= -0.999) return true;
     float3 c, ax;
     SCG_OwnerAxis(p, c, ax);
-    float3 d   = p - c;
-    float  y   = dot(d, ax);
-    float3 rad = d - ax * y;
-    float  lr  = length(rad);
-    if (lr < 1e-4) return true;
-    float3 cam = SC_MonoCameraPos() - (c + ax * y);
-    float3 vc  = cam - ax * dot(cam, ax);
-    float  lc  = length(vc);
-    if (lc < max(length(cam) * 0.1, 1e-4)) return true;
-    return dot(rad / lr, vc / lc) >= _WrapFrontOnly;
+    return SCG_FrontSideOKAt(p, c, ax);
 }
 
 // 代表のときは、まとめた繭を包む大きさまで箱を広げる（頂点シェーダーと

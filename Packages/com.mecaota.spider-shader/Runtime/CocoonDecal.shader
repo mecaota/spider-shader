@@ -1374,6 +1374,15 @@ Shader "mecaota/CocoonDecal"
                     // そのときはループ（深度 24 タップ）を丸ごと省く
                     [branch] if (reach)
                     {
+                    bool   frontOnly = _WrapFrontOnly > -0.999;
+                    float3 frontAx   = float3(0.0, 1.0, 0.0);
+                    float3 frontVc   = float3(0.0, 0.0, 0.0);
+                    float  frontTh   = -1.0;
+                    [branch] if (frontOnly && !grouped)
+                    {
+                        frontAx   = colY / max(sy, 1e-6);
+                        frontOnly = SCG_FrontSideSetup(boxW, frontAx, frontVc, frontTh);
+                    }
                     [loop]
                     for (int ri = 1; ri <= 3; ++ri)
                     {
@@ -1413,15 +1422,27 @@ Shader "mecaota/CocoonDecal"
                             if (grouped)
                             {
                                 // 仲間の円筒の中の表面も「盛る対象」＝輪郭がつながって太る
-                                if (SCG_GroupSD(pq) > _ProjectRange) continue;
+                                [branch] if (frontOnly)
+                                {
+                                    float3 mc, maxis;
+                                    if (SCG_GroupSDAndAxis(pq, mc, maxis) > _ProjectRange) continue;
+                                    if (!SCG_FrontSideOKAt(pq, mc, maxis)) continue;
+                                }
+                                else
+                                {
+                                    if (SCG_GroupSD(pq) > _ProjectRange) continue;
+                                }
                             }
                             else
                             {
                                 float3 lq = mul(unity_WorldToObject, float4(pq, 1.0)).xyz;
                                 if (abs(lq.y) > limH) continue;
                                 if (length(lq.xz) > limR) continue;
+                                [branch] if (frontOnly)
+                                {
+                                    if (!SCG_FrontSideTest(pq, boxW, frontAx, frontVc, frontTh)) continue;
+                                }
                             }
-                            if (!SCG_FrontSideOK(pq)) continue;
 
                             zShell = min(zShell, zN - lift);
                         }
