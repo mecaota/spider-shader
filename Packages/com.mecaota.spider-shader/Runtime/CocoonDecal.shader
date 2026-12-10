@@ -252,6 +252,8 @@ Shader "mecaota/CocoonDecal"
         //   どれかのビットを付け替えたら本体・デカール・糸・マスク・蜘蛛の体のマテリアルで揃えること。
         [IntRange] _GlueStencilRef      ("glue を描く画素のステンシル値 0=従来 32=繭プロジェクター (Glue Stencil Ref)", Range(0, 255)) = 0
         [IntRange] _GlueStencilReadMask ("glue のステンシル比較ビット 208=ジャック+糸+蜘蛛の体 240=+受け手 (Glue Stencil ReadMask)", Range(0, 255)) = 208
+        // Pass 7 が避けるステンシルビット。ShaderGUI が _GlueStencilReadMask & ~_GlueStencilRef で自動同期する
+        [HideInInspector] _EvenGirthDepthStencilReadMask ("Even Girth Depth Stencil ReadMask (auto)", Float) = 208
 
         // エディタ専用: 質感の継承元（蜘蛛糸マテリアル）の目印。描画には使わない（HLSL では宣言しない）。
         // xyz = 継承元 .mat の GUID 先頭 18 桁（24bit ずつ）、w = 状態（0=継承元なし→蜘蛛糸シェーダーの既定値 / 2=リンクあり）。
@@ -704,6 +706,23 @@ Shader "mecaota/CocoonDecal"
             return length(pa - ba * h);
         }
 
+        // ワールド座標がカメラのクリップ範囲内か判定し、Z バッファ値を返す（色パスと深度パスで範囲をそろえるため）
+        bool SC_WorldClipDepth(float3 wp, out float zBuf)
+        {
+            zBuf = UNITY_NEAR_CLIP_VALUE;
+            float4 clipPos = UnityWorldToClipPos(wp);
+            bool inRange = false;
+            if (clipPos.w > 1e-4)
+            {
+                zBuf = clipPos.z / clipPos.w;
+                #if !defined(UNITY_REVERSED_Z)
+                    zBuf = zBuf * 0.5 + 0.5;
+                #endif
+                inRange = (zBuf >= 0.0 && zBuf <= 1.0);
+            }
+            return inRange;
+        }
+
         // この画素の視線と筒の手前の交点の、視線方向の深さ m（無ければ 1e6）。
         // rayPerZ = 視線方向の深さ 1 m あたりのワールドの進み（Pass 2 / 3 と同じもの）。
         // カメラが筒の中（捕まった本人・抱きついている人）なら描かない（中から見た繭は視界ジャックの役目）。
@@ -715,9 +734,12 @@ Shader "mecaota/CocoonDecal"
             float t   = SC_RayCapsuleNear(_WorldSpaceCameraPos, rayPerZ / len, a, b, r);
             if (t <= 0.0) return 1e6;
             // 箱の外へは描かない（ほかの描き方と同じ約束。筒が箱からはみ出すと、そこは切れて見える）
-            float3 p = _WorldSpaceCameraPos + rayPerZ * (t / len);
+            float  z = t / len;
+            float3 p = _WorldSpaceCameraPos + rayPerZ * z;
             if (any(abs(mul(unity_WorldToObject, float4(p, 1.0)).xyz) > 0.5)) return 1e6;
-            return t / len;
+            float zBuf;
+            if (!SC_WorldClipDepth(p, zBuf)) return 1e6;
+            return z;
         }
 
         // 筒（軸 a〜b）の上の点 p を、体の繭と同じ巻き座標・同じ帯で塗る。透明（α ≒ 0）でも捨てない
@@ -1165,7 +1187,7 @@ Shader "mecaota/CocoonDecal"
                 float3 worldPos = _WorldSpaceCameraPos + rayPerZ * eyeZ;
                 float3 localPos = mul(unity_WorldToObject, float4(worldPos, 1.0)).xyz;
                 // 筒が見えている面より手前にあるか（奥なら、筒は手前の物に隠れている）
-                bool   girthFront = zGirth < eyeZ;
+                bool   girthFront = (zGirth < 1e5) && (zGirth < eyeZ);
 
                 // グループの代表（CocoonGroupLinker）は、自分の円筒の代わりに
                 // 「くっついた仲間それぞれの円筒の和」の中を巻く
@@ -1429,7 +1451,7 @@ Shader "mecaota/CocoonDecal"
                 // 筒が見えている面より手前なら筒を描く（鏡の中の体の繭には厚みが無いので、見えている面と比べるだけでよい）
                 // 筒が透明な所（隙間・ほつれ）は、奥の体の繭を描く
                 float  eyeZ = hasDepth ? SC_EyeDepthOblique(screenUV, rawDepth) : 1e6;
-                if (zGirth < eyeZ)
+                if (zGirth < 1e5 && zGirth < eyeZ)
                 {
                     fixed4 gc = SC_GirthColor(_WorldSpaceCameraPos + rayPerZ * zGirth, girA, girB, colX, colY, colZ);
                     if (gc.a > 0.001) return gc;
@@ -1591,8 +1613,8 @@ Shader "mecaota/CocoonDecal"
         }
 
         // ================= Pass 7: 太さをそろえた繭（筒）の深度 =================
-        // Pass 2/3/6 が筒を描かない画素（ジャック 128・糸の芯 64・蜘蛛の体 16）では書かない（見えない壁を防ぐ）。
-        // ビット 32 は見ず、体の画素でも輪郭の外でも筒の濃い所だけ深度を書く（後に描く半透明物と前後を合わせるため）
+        // 色のパスが筒を描かない画素に深度を書いて奥の物が消えるのを防ぐため、受け手ビットを除いたマスクで避ける。
+        // 受け手ビットは見ず、体の画素でも輪郭の外でも筒の濃い所だけ深度を書く（後に描く半透明物と前後を合わせるため）
         Pass
         {
             Name "EVEN_GIRTH_DEPTH"
@@ -1604,7 +1626,7 @@ Shader "mecaota/CocoonDecal"
             Stencil
             {
                 Ref       0
-                ReadMask  208
+                ReadMask  [_EvenGirthDepthStencilReadMask]
                 WriteMask 0
                 Comp      Equal
             }
@@ -1630,19 +1652,13 @@ Shader "mecaota/CocoonDecal"
                 if (zGirth > 1e5) discard;
 
                 float3 wp   = _WorldSpaceCameraPos + rayPerZ * zGirth;
+                float  zBuf;
+                if (!SC_WorldClipDepth(wp, zBuf)) discard;
                 float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);
                 float3 colY = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
                 float3 colZ = float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22);
                 if (SC_GirthColorStop(wp, girA, girB, colX, colY, colZ, true, SCG_SHELL_DEPTH_ALPHA + 1e-5).a < SCG_SHELL_DEPTH_ALPHA) discard;
 
-                float4 clipPos = UnityWorldToClipPos(wp);
-                if (clipPos.w <= 1e-4) discard;
-                float zBuf = clipPos.z / clipPos.w;
-                #if !defined(UNITY_REVERSED_Z)
-                    zBuf = zBuf * 0.5 + 0.5;
-                #endif
-                // 近クリップ面より手前などの範囲外を最前面に丸めて見えない壁にしない
-                if (zBuf < 0.0 || zBuf > 1.0) discard;
                 outDepth = zBuf;
                 return 0;
             }
