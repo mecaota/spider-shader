@@ -226,6 +226,7 @@ Shader "mecaota/CocoonDecal"
         // 軸から見て、体表の向き（法線）が外向きの度合いがこの値未満の面を除く。-1 で無効
         [Header(Facing Cull)]
         _WrapFacing         ("他の部位を除く面の向き -1で無効 (Facing Cull)", Range(-1, 1)) = -1
+        _WrapFrontOnly      ("軸より手前の面だけ巻く -1で無効 (Wrap Front Only)", Range(-1, 1)) = -1
 
         [Header(Vision Jack)]
         [Toggle] _VisionJackEnable ("視界ジャック有効 (Vision Jack)", Float) = 1
@@ -483,9 +484,10 @@ Shader "mecaota/CocoonDecal"
             return abs(nW.y) > _GroundNormalY;
         }
 
-        // 体表の向きで「輪の中に入り込んだ別の部位」を除く（_WrapFacing。-1 で無効）
+        // 体表の向きと軸からの前後で「輪の中に入り込んだ別の部位」を除く（_WrapFacing / _WrapFrontOnly。-1 で無効）
         bool SC_WrapFacingOK(float2 uv, float rawDepth, float3 worldPos)
         {
+            if (!SCG_FrontSideOK(worldPos)) return false;
             if (_WrapFacing <= -0.999) return true;
             float3 nW;
             // 細い手首でも向きが取れるよう、床判定より細かい間隔（約 1cm）で復元する。
@@ -1417,6 +1419,7 @@ Shader "mecaota/CocoonDecal"
                                 if (abs(lq.y) > limH) continue;
                                 if (length(lq.xz) > limR) continue;
                             }
+                            if (!SCG_FrontSideOK(pq)) continue;
 
                             zShell = min(zShell, zN - lift);
                         }
