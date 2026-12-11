@@ -1203,7 +1203,8 @@ Shader "mecaota/CocoonDecal"
                 // 使うのは「表面が箱の中」のときだけ（glue の円柱・床テクスチャはどちらも箱の中）なので、
                 // 箱の外の表面では深度 4 タップを読まない。
                 bool isFlat = false;
-                [branch] if (all(abs(localPos) <= boxHalf))
+                // 印の上は本人の体なので、水平面も巻く
+                [branch] if (_GlueStencilRef < 0.5 && all(abs(localPos) <= boxHalf))
                     isFlat = SC_IsHorizontalSurface(screenUV, rawDepth);
 
                 // 床・天井ゾーンは糸を glue しない（後段でテクスチャ表示へ）
@@ -1481,7 +1482,11 @@ Shader "mecaota/CocoonDecal"
                     if (length(gl.xz) > limR) discard;
                     sdmM = max((length(gl.xz) - limR) * sxz, (abs(gl.y) - limH) * sy);
                 }
-                if (SC_IsHorizontalSurface(screenUV, rawDepth)) discard;   // 床・天井は描かない
+                // 印の上は本人の体なので、水平面も巻く
+                [branch] if (_GlueStencilRef < 0.5)
+                {
+                    if (SC_IsHorizontalSurface(screenUV, rawDepth)) discard;   // 床・天井は描かない
+                }
                 if (!SC_WrapFacingOKAt(screenUV, rawDepth, wp, ownerCM, ownerAxM)) discard;   // 入り込んだ別の部位は巻かない
                 float edge01M = SCG_Edge01(sdmM);
                 float3 wrapLocalM = SCG_WrapLocal(gl);
