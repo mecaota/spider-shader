@@ -84,22 +84,6 @@ float SCG_CylinderSD(float3 p, float3 c, float3 h, float r, float rounding)
     return lerp(flatD, capsuleD, saturate(rounding));
 }
 
-// 描く範囲までの距離（代表のときだけ意味を持つ）。範囲は仲間それぞれの円筒の和で、
-// 単独のときの体表の選択範囲と同じ。まとめ繭の最終描画範囲は厚み分だけ広がる
-float SCG_GroupSD(float3 p)
-{
-    int   n = (int)_GroupMemCount;
-    float d = 1e3;
-    [loop]
-    for (int k = 0; k < SCG_MAX_MEMBERS; ++k)
-    {
-        if (k >= n) break;
-        if (_GroupMemA[k].w <= 0.0) continue;   // 半径 0 以下の部位（骨なし）は存在しない扱い
-        d = min(d, SCG_CylinderSD(p, _GroupMemA[k].xyz, _GroupMemB[k].xyz, _GroupMemA[k].w, _GroupMemB[k].w));
-    }
-    return d;
-}
-
 // 描く範囲までの距離と、一番内側に含む仲間の軸を 1 回のループで求める（代表用）
 float SCG_GroupSDAndAxis(float3 p, out float3 c, out float3 ax)
 {
@@ -124,30 +108,39 @@ float SCG_GroupSDAndAxis(float3 p, out float3 c, out float3 ax)
     return best;
 }
 
+// 描く範囲までの距離（代表のときだけ意味を持つ）。範囲は仲間それぞれの円筒の和で、
+// 単独のときの体表の選択範囲と同じ。まとめ繭の最終描画範囲は厚み分だけ広がる
+float SCG_GroupSD(float3 p)
+{
+    float3 c, ax;
+    return SCG_GroupSDAndAxis(p, c, ax);
+}
+
 // 点 p を巻いている骨の軸（単独は自分、代表は p を一番内側に含む仲間の軸）
 void SCG_OwnerAxis(float3 p, out float3 c, out float3 ax)
 {
-    if (SCG_Lead())
-    {
-        SCG_GroupSDAndAxis(p, c, ax);
-        return;
-    }
     c  = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
     ax = normalize(float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21));
+    if (SCG_Lead()) SCG_GroupSDAndAxis(p, c, ax);
 }
 
 // 体表の向き n（カメラ側を向いた世界法線）が、巻いている骨の軸から見て外向きか。
 // 自分の手足の表面は軸から外を向く（内積≒1）。輪の中に入り込んだ別の部位
 // （腕の内側・隣の腿など）の、こちらを向いた面は内向き（内積<0）になるので除ける
-bool SCG_FacingOK(float3 p, float3 n)
+bool SCG_FacingOKAt(float3 p, float3 n, float3 c, float3 ax)
 {
-    float3 c, ax;
-    SCG_OwnerAxis(p, c, ax);
     float3 d   = p - c;
     float3 rad = d - ax * dot(d, ax);
     float  l   = length(rad);
     if (l < 1e-4) return true;
     return dot(n, rad / l) >= _WrapFacing;
+}
+
+bool SCG_FacingOK(float3 p, float3 n)
+{
+    float3 c, ax;
+    SCG_OwnerAxis(p, c, ax);
+    return SCG_FacingOKAt(p, n, c, ax);
 }
 
 // 軸 (c, ax) に対するカメラの垂直方向と、軸沿い視線で緩めたしきい値（判定不要なら false）
