@@ -13,6 +13,7 @@
 | [蜘蛛糸（SpiderSilk）](docs/SpiderSilk.md) | 蜘蛛糸。乾いた細い糸か、粘液の束 | Trail Renderer・Particle System の Trails・LineRenderer | 巣・繭などの色やツヤを決める「継承元」にもなる |
 | [蜘蛛の巣（SpiderWeb）](docs/SpiderWeb.md) | 縦糸と横糸の蜘蛛の巣。扇形・曲面にも対応 | 平面・球のメッシュ（巣用の平面メッシュを生成できる） | lilToon に焼き込んで軽くできる（任意） |
 | [繭（Cocoon）](docs/Cocoon.md) | 糸がぐるぐる巻いた繭。中に入ると内壁に包まれる | 円柱メッシュ | |
+| [繭メッシュ（CocoonMesh）](docs/CocoonMesh.md) | 繭デカールと同じ巻きの帯を、ふつうのメッシュの表面に描く。`_WindProgress` で巻きが進む | 円柱メッシュ | |
 | [繭デカール（CocoonDecal）](docs/CocoonDecal.md) | プレイヤーの体の表面に沿って巻きつく繭 | 体を包む Cube | **PC 専用**。影付きのリアルタイムライトが必要 |
 | [蜘蛛の巣ドレープ（SpiderWebDrape）](docs/SpiderWebDrape.md) | 体にかぶさる粘液のシート（最大 8 層） | 平面などのメッシュ | **PC 専用**。使う前に模様の「焼き込み」が必要 |
 | [糸の網（SpiderSilkNet）](docs/SpiderSilkNet.md) | 穴の大きさがばらばらな不規則な網（籠目・張り巣） | 同梱の籠・平面メッシュ | 絵柄の画像とメッシュは同梱 |
