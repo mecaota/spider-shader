@@ -19,6 +19,8 @@ using VRC.SDKBase;
 /// ・DrapeThrown(playerId, direction)  横から投げた網。direction は網が進む向き（体へ向かう向き）
 /// ・DrapeFromAbove(playerId)          頭の上から降ってくる網
 /// ・SetAnchorDistance(m)              壁などに貼り付いた網（体からこの距離より離れた所は動かない）。0 で解除
+/// ・SetPlane(point, normal)           体からはみ出た網を、床の代わりにこの平面（壁など）の手前に寝かせる。normal は網がある側
+/// ・ClearPlane()                      平面をやめて床に戻す
 /// ・Release()                         網を外す
 /// 全員に同じ網を見せたいときは、同期しているスクリプト（捕獲の判定など）から全員のクライアントで呼ぶ。
 ///
@@ -108,6 +110,8 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
     private Vector3 _centerOffset;  // 腰から網の中心まで（姿勢追従しないとき、毎フレーム腰に足す）
     private Vector3 _dir;           // 網が進む向き
     private Vector3 _fallAxis;      // 上から降る網の水平の基準軸
+    private bool _planeSet;         // SetPlane で渡された平面を床の代わりに使う
+    private Vector4 _plane;
 
     // BuildCapsule の結果（UdonSharp は out 引数を使えないので、フィールドで受け渡す）
     private Vector3 _tmpA, _tmpB;
@@ -217,11 +221,26 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         anchorDistance = Mathf.Max(distance, 0f);
     }
 
+    // はみ出た網を、床の代わりにこの平面の手前に寝かせる（normal は網がある側。0 なら解除）
+    public void SetPlane(Vector3 point, Vector3 normal)
+    {
+        if (normal.sqrMagnitude < 1e-6f) { _planeSet = false; return; }
+        normal = normal.normalized;
+        _plane = new Vector4(normal.x, normal.y, normal.z, -Vector3.Dot(normal, point));
+        _planeSet = true;
+    }
+
+    public void ClearPlane()
+    {
+        _planeSet = false;
+    }
+
     // 網を外す
     public void Release()
     {
         EnsureInit();
         _mode = 0;
+        _planeSet = false;
         _playerId = 0;
         _count = 0;
         if (targetRenderer == null) { return; }
@@ -370,7 +389,7 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
             _mpb.SetFloat("_DrapeFollow", 0f);
             _mpb.SetVector("_DrapeAnchor", Vector4.zero);
         }
-        _mpb.SetVector("_DrapeFloor", FindFloor(hips));
+        _mpb.SetVector("_DrapeFloor", _planeSet ? _plane : FindFloor(hips));
         _mpb.SetVectorArray("_DrapeCapA", _capA);
         _mpb.SetVectorArray("_DrapeCapB", _capB);
         _mpb.SetVectorArray("_DrapeCurA", _curA);
