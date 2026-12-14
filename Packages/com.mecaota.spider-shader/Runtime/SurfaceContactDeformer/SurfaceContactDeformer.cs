@@ -387,7 +387,17 @@ public class SurfaceContactDeformer : UdonSharpBehaviour
         EnsureInit();
         _live = true;
         _slotVersion++;
-        if (Utilities.IsValid(Networking.LocalPlayer)) { PurgeInvalidSlots(); } // 入室直後（ネットワークの準備前）は掃除しない
+        if (Utilities.IsValid(Networking.LocalPlayer)) // 入室直後（ネットワークの準備前）は掃除しない
+        {
+            PurgeInvalidSlots();
+            // 一度も有効になっていない間に届いた同期は OnDeserialization が走らない。配列に入っている分をここで受け取る。
+            // 空のときは「まだ届いていない」と区別できないので、最初の同期を待つ
+            if (!_gotFirstSync && !Networking.IsOwner(gameObject))
+            {
+                RefreshOccupiedSlots();
+                if (_occupiedCount > 0) { AcceptSyncedSlots(); }
+            }
+        }
         UpdateRegistration();
     }
 
@@ -679,6 +689,13 @@ public class SurfaceContactDeformer : UdonSharpBehaviour
     {
         EnsureInit();
         RefreshOccupiedSlots(); // 届いた同期配列から占有スロットを作り直す（オーナーは ClaimSlotCore・ClearSlot で直す）
+        AcceptSyncedSlots();
+        UpdateRegistration();
+    }
+
+    // 同期配列を受け取った後の後始末（OnDeserialization と、取りこぼした最初の同期を OnEnable で拾うときに共通）
+    private void AcceptSyncedSlots()
+    {
         if (!_gotFirstSync)
         {
             _gotFirstSync = true;
@@ -700,7 +717,6 @@ public class SurfaceContactDeformer : UdonSharpBehaviour
                 }
             }
         }
-        UpdateRegistration();
     }
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
