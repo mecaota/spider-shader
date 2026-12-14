@@ -22,7 +22,7 @@ using VRC.SDKBase;
 /// ・SetPlane(point, normal)           体からはみ出た網を、床の代わりにこの平面（壁など）の手前に寝かせる。normal は網がある側
 /// ・ClearPlane()                      平面をやめて床に戻す
 /// ・Release()                         網を外す
-/// 別のスクリプトから呼ばずに使うときは「Drape Owner On Enable」を ON にする（GameObject が有効な間、持ち主に上から降る網をかぶせる）。
+/// 別のスクリプトから呼ばずに使うときは「Drape Owner On Enable」を ON にする（GameObject が有効な間、持ち主に上から降る網をかぶせる。持ち主が替わったら、新しい持ち主にかぶせ直す）。
 /// 体の形だけを使うシェーダーには「Capsules Only」を ON にする（カプセルと _DrapeCenter 以外の値を渡さない）。
 /// 全員に同じ網を見せたいときは、同期しているスクリプト（捕獲の判定など）から全員のクライアントで呼ぶ。
 ///
@@ -47,7 +47,7 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
     [Tooltip("ON: かぶせていない間は Renderer を非表示にする")]
     public bool hideWhenReleased = true;
 
-    [Tooltip("ON: この GameObject が有効になったら持ち主（Networking.GetOwner）に上から降る網をかぶせ、無効になったら外す。別のスクリプトから呼ばなくてよい")]
+    [Tooltip("ON: この GameObject が有効になったら持ち主（Networking.GetOwner）に上から降る網をかぶせ、無効になったら外す。持ち主が替わったら、新しい持ち主にかぶせ直す。別のスクリプトから呼ばなくてよい")]
     public bool drapeOwnerOnEnable = false;
 
     [Tooltip("ON: 体のカプセル（_DrapeCapA / _DrapeCapB / _DrapeCount）と、かぶせている合図の _DrapeCenter だけを渡す。網の向き・床・姿勢追従の値は渡さず、Renderer の Transform も動かさない。体の形だけを使うシェーダー向け")]
@@ -297,7 +297,16 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
     // アバターが読み込まれる前は骨が取れずに始まらないので、読み込まれた時（替えた時も）にかぶせ直す
     public override void OnAvatarChanged(VRCPlayerApi player)
     {
-        if (drapeOwnerOnEnable && Utilities.IsValid(player) && Networking.IsOwner(player, gameObject)) { DrapeFromAbove(player.playerId); }
+        if (!drapeOwnerOnEnable || !gameObject.activeInHierarchy) { return; }
+        if (Utilities.IsValid(player) && Networking.IsOwner(player, gameObject)) { DrapeFromAbove(player.playerId); }
+    }
+
+    // 持ち主が替わったら（マスターの交代など）、前の持ち主から外して新しい持ち主にかぶせ直す
+    public override void OnOwnershipTransferred(VRCPlayerApi player)
+    {
+        if (!drapeOwnerOnEnable || !gameObject.activeInHierarchy) { return; }
+        Release();
+        if (Utilities.IsValid(player)) { DrapeFromAbove(player.playerId); }
     }
 
     // ================= 内部 =================

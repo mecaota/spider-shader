@@ -464,7 +464,7 @@ public class WebSlotScanner : UdonSharpBehaviour
 | Target Renderer | （空なら同じ GameObject の Renderer） | 網の Renderer |
 | Move Renderer To Body | ON | 網の Transform を毎フレーム腰の位置へ動かす。網の形は Transform と関係なく決まるが、画面に映っているかの判定範囲（バウンズ）を体に付いてこさせるため |
 | Hide When Released | ON | かぶせていない間は Renderer を非表示にする |
-| Drape Owner On Enable | OFF | ON にすると、この GameObject が有効になった時に、持ち主（`Networking.GetOwner`）へ上から降る網をかぶせ、無効になった時に外す。別のスクリプトからメソッドを呼ばなくてよい。持ち主のアバターが読み込まれた時と替わった時にも、かぶせ直す |
+| Drape Owner On Enable | OFF | ON にすると、この GameObject が有効になった時に、持ち主（`Networking.GetOwner`）へ上から降る網をかぶせ、無効になった時に外す。別のスクリプトからメソッドを呼ばなくてよい。持ち主のアバターが読み込まれた時と替わった時にも、かぶせ直す。持ち主が替わった時は、前の持ち主から外して、新しい持ち主にかぶせ直す |
 | Capsules Only | OFF | ON にすると、体のカプセル（`_DrapeCapA` / `_DrapeCapB` / `_DrapeCount`）と、かぶせている合図の `_DrapeCenter` だけを渡す。網の向き・床・姿勢追従の値は渡さず、床の Raycast と骨の回転の読み取りもしない。Renderer の Transform も動かさない（Move Renderer To Body は効かない）。体の形だけを使う自作のシェーダー向け。同梱の蜘蛛の巣・蜘蛛の巣ドレープ・糸の網では OFF のまま使う |
 | Net Radius | 1 | 網の半径 m（WebPlane の中心から辺まで）。1 m 四方の WebPlane なら 0.5、2 倍に広げて使うなら 1 |
 | Cover Time | 0.35 | 平らな網が体に沿うまでの秒数 |
@@ -492,7 +492,7 @@ public class WebSlotScanner : UdonSharpBehaviour
 - かぶせた人が退室すると自動で外れます。
 - このスクリプトは同期しません。全員に同じ網を見せたいときは、同期している側（捕獲の判定など）から、全員のクライアントで同じメソッドを呼びます（たとえば `SendCustomNetworkEvent` で全員に「この人に当たった」を伝え、受け取った各クライアントが `DrapeThrown` を呼ぶ）。
 - 網 1 枚につき 1 つ付けます。同じ網を 2 人に同時にはかぶせられません。
-- Drape Owner On Enable の持ち主は、このスクリプトを付けた GameObject の持ち主です。PlayerObject の中に置くと、その複製の持ち主になります。シーンに直接置いた物では、インスタンスのマスターになります。
+- Drape Owner On Enable の持ち主は、このスクリプトを付けた GameObject の持ち主です。PlayerObject の中に置くと、その複製の持ち主になります。シーンに直接置いた物では、インスタンスのマスターになります。持ち主が替わると（マスターの退室や `Networking.SetOwner` など）、GameObject が有効なら、前の持ち主から外して、新しい持ち主に上から降る網をかぶせ直します。この時、`SetPlane` で渡した平面は解除されます。
 
 ### スクリプトが渡す値（駆動スクリプトを自作する人向け）
 
