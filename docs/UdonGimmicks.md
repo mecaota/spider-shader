@@ -483,7 +483,7 @@ public class WebSlotScanner : UdonSharpBehaviour
 | `DrapeThrown(int playerId, Vector3 direction)` | 横から投げた網をかぶせる。direction は網が進む向き（投げた人 → 当たった人） |
 | `DrapeFromAbove(int playerId)` | 頭の上から降ってくる網をかぶせる |
 | `SetAnchorDistance(float m)` | 壁などに貼り付いた網にする（0 で解除） |
-| `SetPlane(Vector3 point, Vector3 normal)` | 体からはみ出た網を、床の代わりにこの平面（壁など）の手前に寝かせる。normal は網がある側（長さ 0 なら解除）。`Release()` でも解除される |
+| `SetPlane(Vector3 point, Vector3 normal)` | 体からはみ出た網を、床の代わりにこの平面（壁など）の手前に寝かせる。normal は網がある側（長さ 0 なら解除）。`Release()` でも解除される。上から降る網では、上向きの平面（normal の y が 0.5 より大きい）だけを使い、壁のような平面を渡している間は Raycast で探した床を使う |
 | `ClearPlane()` | 平面をやめて、床に戻す |
 | `Release()` | 網を外す |
 | `GetDrapedPlayerId()` | 今かぶせている人の playerId（いなければ 0） |

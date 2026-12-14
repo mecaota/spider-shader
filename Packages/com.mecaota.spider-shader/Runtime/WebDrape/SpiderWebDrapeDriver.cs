@@ -20,6 +20,7 @@ using VRC.SDKBase;
 /// ・DrapeFromAbove(playerId)          頭の上から降ってくる網
 /// ・SetAnchorDistance(m)              壁などに貼り付いた網（体からこの距離より離れた所は動かない）。0 で解除
 /// ・SetPlane(point, normal)           体からはみ出た網を、床の代わりにこの平面（壁など）の手前に寝かせる。normal は網がある側
+///                                     上から降る網では、上向きの平面（normal.y が 0.5 より大きい）だけを使い、それ以外は床のまま
 /// ・ClearPlane()                      平面をやめて床に戻す
 /// ・Release()                         網を外す
 /// 別のスクリプトから呼ばずに使うときは「Drape Owner On Enable」を ON にする（GameObject が有効な間、持ち主に上から降る網をかぶせる。持ち主が替わったら、新しい持ち主にかぶせ直す）。
@@ -440,7 +441,9 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
             _mpb.SetFloat("_DrapeFollow", 0f);
             _mpb.SetVector("_DrapeAnchor", Vector4.zero);
         }
-        _mpb.SetVector("_DrapeFloor", _planeSet ? _plane : FindFloor(hips));
+        // 上から降る網のシェーダーは、法線が上向き（y > 0.5）の平面だけを床として扱う。壁の平面を渡すと床なしになるので、床を探す
+        bool usePlane = _planeSet && (_mode == 1 || _plane.y > 0.5f);
+        _mpb.SetVector("_DrapeFloor", usePlane ? _plane : FindFloor(hips));
         _mpb.SetVectorArray("_DrapeCapA", _capA);
         _mpb.SetVectorArray("_DrapeCapB", _capB);
         _mpb.SetVectorArray("_DrapeCurA", _curA);
