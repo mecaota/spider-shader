@@ -19,7 +19,12 @@ using VRC.SDKBase;
 /// ・DrapeThrown(playerId, direction)  横から投げた網。direction は網が進む向き（体へ向かう向き）
 /// ・DrapeFromAbove(playerId)          頭の上から降ってくる網
 /// ・SetAnchorDistance(m)              壁などに貼り付いた網（体からこの距離より離れた所は動かない）。0 で解除
+/// ・SetPlane(point, normal)           体からはみ出た網を、床の代わりにこの平面（壁など）の手前に寝かせる。normal は網がある側
+///                                     上から降る網では、上向きの平面（normal.y が 0.5 より大きい）だけを使い、それ以外は床のまま
+/// ・ClearPlane()                      平面をやめて床に戻す
 /// ・Release()                         網を外す
+/// 別のスクリプトから呼ばずに使うときは「Drape Owner On Enable」を ON にする（GameObject が有効な間、持ち主に上から降る網をかぶせる。持ち主が替わったら、新しい持ち主にかぶせ直す）。
+/// 体の形だけを使うシェーダーには「Capsules Only」を ON にする（カプセルと _DrapeCenter 以外の値を渡さない）。
 /// 全員に同じ網を見せたいときは、同期しているスクリプト（捕獲の判定など）から全員のクライアントで呼ぶ。
 ///
 /// 注意:
@@ -42,6 +47,12 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
 
     [Tooltip("ON: かぶせていない間は Renderer を非表示にする")]
     public bool hideWhenReleased = true;
+
+    [Tooltip("ON: この GameObject が有効になったら持ち主（Networking.GetOwner）に上から降る網をかぶせ、無効になったら外す。持ち主が替わったら、新しい持ち主にかぶせ直す。別のスクリプトから呼ばなくてよい")]
+    public bool drapeOwnerOnEnable = false;
+
+    [Tooltip("ON: 体のカプセル（_DrapeCapA / _DrapeCapB / _DrapeCount）と、かぶせている合図の _DrapeCenter だけを渡す。網の向き・床・姿勢追従の値は渡さず、Renderer の Transform も動かさない。体の形だけを使うシェーダー向け")]
+    public bool capsulesOnly = false;
 
     [Header("網")]
     [Tooltip("網の半径 m（WebPlane の中心から辺までの長さ。1 m 四方の WebPlane を 2 倍に広げて使うなら 1）")]
@@ -108,6 +119,8 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
     private Vector3 _centerOffset;  // 腰から網の中心まで（姿勢追従しないとき、毎フレーム腰に足す）
     private Vector3 _dir;           // 網が進む向き
     private Vector3 _fallAxis;      // 上から降る網の水平の基準軸
+    private bool _planeSet;         // SetPlane で渡された平面を床の代わりに使う
+    private Vector4 _plane;
 
     // BuildCapsule の結果（UdonSharp は out 引数を使えないので、フィールドで受け渡す）
     private Vector3 _tmpA, _tmpB;
@@ -153,6 +166,18 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         if (hideWhenReleased && targetRenderer != null && _mode == 0) { targetRenderer.enabled = false; }
     }
 
+    void OnEnable()
+    {
+        if (!drapeOwnerOnEnable) { return; }
+        VRCPlayerApi owner = Networking.GetOwner(gameObject);
+        if (Utilities.IsValid(owner)) { DrapeFromAbove(owner.playerId); }
+    }
+
+    void OnDisable()
+    {
+        if (drapeOwnerOnEnable) { Release(); }
+    }
+
     // ================= 外から呼ぶ =================
 
     // 横から投げた網を playerId の人にかぶせる。direction は網が進む向き（投げた人 → 当たった人）
@@ -161,10 +186,10 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         EnsureInit();
         VRCPlayerApi p = VRCPlayerApi.GetPlayerById(playerId);
         if (!Utilities.IsValid(p)) { return; }
-        if (!CaptureBody(p)) { return; }
+        if (!CaptureBody(p)) { ReleaseIfDraped(); return; }
         _playerId = playerId;
         _mode = 1;
-        _follow = followPose;
+        _follow = followPose && !capsulesOnly;
         _startTime = Time.time;
         _dir = (direction.sqrMagnitude > 1e-6f) ? direction.normalized : -(p.GetRotation() * Vector3.forward);
         // 網の中心は胴の中ほど（腰と胸の中点）
@@ -183,7 +208,7 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         EnsureInit();
         VRCPlayerApi p = VRCPlayerApi.GetPlayerById(playerId);
         if (!Utilities.IsValid(p)) { return; }
-        if (!CaptureBody(p)) { return; }
+        if (!CaptureBody(p)) { ReleaseIfDraped(); return; }
         _playerId = playerId;
         _mode = 2;
         _follow = false; // 上から降る網は毎フレーム今の姿勢で形を決める（シェーダーが姿勢追従に対応していない）
@@ -217,11 +242,26 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         anchorDistance = Mathf.Max(distance, 0f);
     }
 
+    // はみ出た網を、床の代わりにこの平面の手前に寝かせる（normal は網がある側。0 なら解除）
+    public void SetPlane(Vector3 point, Vector3 normal)
+    {
+        if (normal.sqrMagnitude < 1e-6f) { _planeSet = false; return; }
+        normal = normal.normalized;
+        _plane = new Vector4(normal.x, normal.y, normal.z, -Vector3.Dot(normal, point));
+        _planeSet = true;
+    }
+
+    public void ClearPlane()
+    {
+        _planeSet = false;
+    }
+
     // 網を外す
     public void Release()
     {
         EnsureInit();
         _mode = 0;
+        _planeSet = false;
         _playerId = 0;
         _count = 0;
         if (targetRenderer == null) { return; }
@@ -255,7 +295,28 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         if (_mode != 0 && player != null && player.playerId == _playerId) { Release(); }
     }
 
+    // アバターが読み込まれる前は骨が取れずに始まらないので、読み込まれた時（替えた時も）にかぶせ直す
+    public override void OnAvatarChanged(VRCPlayerApi player)
+    {
+        if (!drapeOwnerOnEnable || !gameObject.activeInHierarchy) { return; }
+        if (Utilities.IsValid(player) && Networking.IsOwner(player, gameObject)) { DrapeFromAbove(player.playerId); }
+    }
+
+    // 持ち主が替わったら（マスターの交代など）、前の持ち主から外して新しい持ち主にかぶせ直す
+    public override void OnOwnershipTransferred(VRCPlayerApi player)
+    {
+        if (!drapeOwnerOnEnable || !gameObject.activeInHierarchy) { return; }
+        Release();
+        if (Utilities.IsValid(player)) { DrapeFromAbove(player.playerId); }
+    }
+
     // ================= 内部 =================
+
+    // かぶせ直しで骨が 1 本も取れなかった時は外す（_count が 0 になり、変形しない網だけが残るため）
+    private void ReleaseIfDraped()
+    {
+        if (_mode != 0) { Release(); }
+    }
 
     private void Show()
     {
@@ -307,7 +368,7 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         _tmpA = a;
         _tmpB = b;
         _tmpR = _kindRadius[k] * h * Mathf.Max(bodyRadiusScale, 0.01f);
-        _tmpRot = p.GetBoneRotation((HumanBodyBones)_kindRot[k]);
+        _tmpRot = capsulesOnly ? Quaternion.identity : p.GetBoneRotation((HumanBodyBones)_kindRot[k]); // 回転は姿勢追従にだけ使う
         return true;
     }
 
@@ -345,6 +406,16 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
 
         targetRenderer.GetPropertyBlock(_mpb);
         float radius = Mathf.Max(netRadius, 0.01f);
+        if (capsulesOnly)
+        {
+            // シェーダーは _DrapeCenter の半径が 0 より大きいことを「かぶせている」の合図にする（SW_DrapeActive）
+            _mpb.SetVector("_DrapeCenter", new Vector4(hips.x, hips.y, hips.z, radius));
+            _mpb.SetVectorArray("_DrapeCapA", _capA);
+            _mpb.SetVectorArray("_DrapeCapB", _capB);
+            _mpb.SetFloat("_DrapeCount", _count);
+            targetRenderer.SetPropertyBlock(_mpb);
+            return;
+        }
         if (_mode == 1)
         {
             float amount = (coverTime > 0.001f) ? Mathf.Clamp01(t / coverTime) : 1f;
@@ -370,7 +441,9 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
             _mpb.SetFloat("_DrapeFollow", 0f);
             _mpb.SetVector("_DrapeAnchor", Vector4.zero);
         }
-        _mpb.SetVector("_DrapeFloor", FindFloor(hips));
+        // 上から降る網のシェーダーは、法線が上向き（y > 0.5）の平面だけを床として扱う。壁の平面を渡すと床なしになるので、床を探す
+        bool usePlane = _planeSet && (_mode == 1 || _plane.y > 0.5f);
+        _mpb.SetVector("_DrapeFloor", usePlane ? _plane : FindFloor(hips));
         _mpb.SetVectorArray("_DrapeCapA", _capA);
         _mpb.SetVectorArray("_DrapeCapB", _capB);
         _mpb.SetVectorArray("_DrapeCurA", _curA);

@@ -457,12 +457,15 @@ public class WebSlotScanner : UdonSharpBehaviour
 2. 同じ GameObject（または別の GameObject）に `SpiderWebDrapeDriver` を付け、Target Renderer に 1 の MeshRenderer を入れます。
 3. 網の GameObject の Static はすべて OFF、マテリアルの GPU Instancing も OFF にします。
 4. 別の UdonSharp スクリプトから `DrapeThrown` か `DrapeFromAbove` を呼びます。試すだけなら、ボタンなどから `SendCustomEvent("DrapeLocalPlayerFromFront")` で自分にかぶせられます。
+   - GameObject が出ている間ずっと持ち主にかぶせておくだけなら、メソッドを呼ぶ代わりに **Drape Owner On Enable** を ON にします（プレイヤーごとに複製される PlayerObject の中に置く網など）。
 
 | 設定項目 | 既定値 | 説明 |
 |---|---|---|
 | Target Renderer | （空なら同じ GameObject の Renderer） | 網の Renderer |
 | Move Renderer To Body | ON | 網の Transform を毎フレーム腰の位置へ動かす。網の形は Transform と関係なく決まるが、画面に映っているかの判定範囲（バウンズ）を体に付いてこさせるため |
 | Hide When Released | ON | かぶせていない間は Renderer を非表示にする |
+| Drape Owner On Enable | OFF | ON にすると、この GameObject が有効になった時に、持ち主（`Networking.GetOwner`）へ上から降る網をかぶせ、無効になった時に外す。別のスクリプトからメソッドを呼ばなくてよい。持ち主のアバターが読み込まれた時と替わった時にも、かぶせ直す。持ち主が替わった時は、前の持ち主から外して、新しい持ち主にかぶせ直す |
+| Capsules Only | OFF | ON にすると、体のカプセル（`_DrapeCapA` / `_DrapeCapB` / `_DrapeCount`）と、かぶせている合図の `_DrapeCenter` だけを渡す。網の向き・床・姿勢追従の値は渡さず、床の Raycast と骨の回転の読み取りもしない。Renderer の Transform も動かさない（Move Renderer To Body は効かない）。体の形だけを使う自作のシェーダー向け。同梱の蜘蛛の巣・蜘蛛の巣ドレープ・糸の網では OFF のまま使う |
 | Net Radius | 1 | 網の半径 m（WebPlane の中心から辺まで）。1 m 四方の WebPlane なら 0.5、2 倍に広げて使うなら 1 |
 | Cover Time | 0.35 | 平らな網が体に沿うまでの秒数 |
 | Sag Wobble | 1 | たるみの揺れの倍率 |
@@ -480,6 +483,8 @@ public class WebSlotScanner : UdonSharpBehaviour
 | `DrapeThrown(int playerId, Vector3 direction)` | 横から投げた網をかぶせる。direction は網が進む向き（投げた人 → 当たった人） |
 | `DrapeFromAbove(int playerId)` | 頭の上から降ってくる網をかぶせる |
 | `SetAnchorDistance(float m)` | 壁などに貼り付いた網にする（0 で解除） |
+| `SetPlane(Vector3 point, Vector3 normal)` | 体からはみ出た網を、床の代わりにこの平面（壁など）の手前に寝かせる。normal は網がある側（長さ 0 なら解除）。`Release()` でも解除される。上から降る網では、上向きの平面（normal の y が 0.5 より大きい）だけを使い、壁のような平面を渡している間は Raycast で探した床を使う |
+| `ClearPlane()` | 平面をやめて、床に戻す |
 | `Release()` | 網を外す |
 | `GetDrapedPlayerId()` | 今かぶせている人の playerId（いなければ 0） |
 | `DrapeLocalPlayerFromFront()` / `DrapeLocalPlayerFromAbove()` | 引数なし。自分にかぶせる（動作確認・UI ボタン用。`SendCustomEvent` で呼べる） |
@@ -487,10 +492,11 @@ public class WebSlotScanner : UdonSharpBehaviour
 - かぶせた人が退室すると自動で外れます。
 - このスクリプトは同期しません。全員に同じ網を見せたいときは、同期している側（捕獲の判定など）から、全員のクライアントで同じメソッドを呼びます（たとえば `SendCustomNetworkEvent` で全員に「この人に当たった」を伝え、受け取った各クライアントが `DrapeThrown` を呼ぶ）。
 - 網 1 枚につき 1 つ付けます。同じ網を 2 人に同時にはかぶせられません。
+- Drape Owner On Enable の持ち主は、このスクリプトを付けた GameObject の持ち主です。PlayerObject の中に置くと、その複製の持ち主になります。シーンに直接置いた物では、インスタンスのマスターになります。持ち主が替わると（マスターの退室や `Networking.SetOwner` など）、GameObject が有効なら、前の持ち主から外して、新しい持ち主に上から降る網をかぶせ直します。この時、`SetPlane` で渡した平面は解除されます。
 
 ### スクリプトが渡す値（駆動スクリプトを自作する人向け）
 
-変形は `_DrapeEnable` が ON、`_DrapeCount` が 1 以上、`_DrapeCenter.w`（網の半径）が 0 より大きいときだけ動きます。
+変形は `_DrapeEnable` が ON、`_DrapeCount` が 1 以上、`_DrapeCenter.w`（網の半径）が 0 より大きいときだけ動きます。`SpiderWebDrapeDriver` の Capsules Only が ON のときは、下の表のうち `_DrapeCenter` / `_DrapeCapA` / `_DrapeCapB` / `_DrapeCount` だけを渡します。
 
 | 名前 | 内容 |
 |---|---|
