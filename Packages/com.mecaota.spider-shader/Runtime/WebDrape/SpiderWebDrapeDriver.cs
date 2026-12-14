@@ -185,7 +185,7 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         EnsureInit();
         VRCPlayerApi p = VRCPlayerApi.GetPlayerById(playerId);
         if (!Utilities.IsValid(p)) { return; }
-        if (!CaptureBody(p)) { return; }
+        if (!CaptureBody(p)) { ReleaseIfDraped(); return; }
         _playerId = playerId;
         _mode = 1;
         _follow = followPose && !capsulesOnly;
@@ -207,7 +207,7 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         EnsureInit();
         VRCPlayerApi p = VRCPlayerApi.GetPlayerById(playerId);
         if (!Utilities.IsValid(p)) { return; }
-        if (!CaptureBody(p)) { return; }
+        if (!CaptureBody(p)) { ReleaseIfDraped(); return; }
         _playerId = playerId;
         _mode = 2;
         _follow = false; // 上から降る網は毎フレーム今の姿勢で形を決める（シェーダーが姿勢追従に対応していない）
@@ -301,6 +301,12 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
     }
 
     // ================= 内部 =================
+
+    // かぶせ直しで骨が 1 本も取れなかった時は外す（_count が 0 になり、変形しない網だけが残るため）
+    private void ReleaseIfDraped()
+    {
+        if (_mode != 0) { Release(); }
+    }
 
     private void Show()
     {
