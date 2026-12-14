@@ -22,6 +22,8 @@ using VRC.SDKBase;
 /// ・SetPlane(point, normal)           体からはみ出た網を、床の代わりにこの平面（壁など）の手前に寝かせる。normal は網がある側
 /// ・ClearPlane()                      平面をやめて床に戻す
 /// ・Release()                         網を外す
+/// 別のスクリプトから呼ばずに使うときは「Drape Owner On Enable」を ON にする（GameObject が有効な間、持ち主に上から降る網をかぶせる）。
+/// 体の形だけを使うシェーダーには「Capsules Only」を ON にする（カプセルと _DrapeCenter 以外の値を渡さない）。
 /// 全員に同じ網を見せたいときは、同期しているスクリプト（捕獲の判定など）から全員のクライアントで呼ぶ。
 ///
 /// 注意:
@@ -44,6 +46,12 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
 
     [Tooltip("ON: かぶせていない間は Renderer を非表示にする")]
     public bool hideWhenReleased = true;
+
+    [Tooltip("ON: この GameObject が有効になったら持ち主（Networking.GetOwner）に上から降る網をかぶせ、無効になったら外す。別のスクリプトから呼ばなくてよい")]
+    public bool drapeOwnerOnEnable = false;
+
+    [Tooltip("ON: 体のカプセル（_DrapeCapA / _DrapeCapB / _DrapeCount）と、かぶせている合図の _DrapeCenter だけを渡す。網の向き・床・姿勢追従の値は渡さず、Renderer の Transform も動かさない。体の形だけを使うシェーダー向け")]
+    public bool capsulesOnly = false;
 
     [Header("網")]
     [Tooltip("網の半径 m（WebPlane の中心から辺までの長さ。1 m 四方の WebPlane を 2 倍に広げて使うなら 1）")]
@@ -157,6 +165,18 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         if (hideWhenReleased && targetRenderer != null && _mode == 0) { targetRenderer.enabled = false; }
     }
 
+    void OnEnable()
+    {
+        if (!drapeOwnerOnEnable) { return; }
+        VRCPlayerApi owner = Networking.GetOwner(gameObject);
+        if (Utilities.IsValid(owner)) { DrapeFromAbove(owner.playerId); }
+    }
+
+    void OnDisable()
+    {
+        if (drapeOwnerOnEnable) { Release(); }
+    }
+
     // ================= 外から呼ぶ =================
 
     // 横から投げた網を playerId の人にかぶせる。direction は網が進む向き（投げた人 → 当たった人）
@@ -168,7 +188,7 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         if (!CaptureBody(p)) { return; }
         _playerId = playerId;
         _mode = 1;
-        _follow = followPose;
+        _follow = followPose && !capsulesOnly;
         _startTime = Time.time;
         _dir = (direction.sqrMagnitude > 1e-6f) ? direction.normalized : -(p.GetRotation() * Vector3.forward);
         // 網の中心は胴の中ほど（腰と胸の中点）
@@ -274,6 +294,12 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         if (_mode != 0 && player != null && player.playerId == _playerId) { Release(); }
     }
 
+    // アバターが読み込まれる前は骨が取れずに始まらないので、読み込まれた時（替えた時も）にかぶせ直す
+    public override void OnAvatarChanged(VRCPlayerApi player)
+    {
+        if (drapeOwnerOnEnable && Utilities.IsValid(player) && Networking.IsOwner(player, gameObject)) { DrapeFromAbove(player.playerId); }
+    }
+
     // ================= 内部 =================
 
     private void Show()
@@ -326,7 +352,7 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
         _tmpA = a;
         _tmpB = b;
         _tmpR = _kindRadius[k] * h * Mathf.Max(bodyRadiusScale, 0.01f);
-        _tmpRot = p.GetBoneRotation((HumanBodyBones)_kindRot[k]);
+        _tmpRot = capsulesOnly ? Quaternion.identity : p.GetBoneRotation((HumanBodyBones)_kindRot[k]); // 回転は姿勢追従にだけ使う
         return true;
     }
 
@@ -364,6 +390,16 @@ public class SpiderWebDrapeDriver : UdonSharpBehaviour
 
         targetRenderer.GetPropertyBlock(_mpb);
         float radius = Mathf.Max(netRadius, 0.01f);
+        if (capsulesOnly)
+        {
+            // シェーダーは _DrapeCenter の半径が 0 より大きいことを「かぶせている」の合図にする（SW_DrapeActive）
+            _mpb.SetVector("_DrapeCenter", new Vector4(hips.x, hips.y, hips.z, radius));
+            _mpb.SetVectorArray("_DrapeCapA", _capA);
+            _mpb.SetVectorArray("_DrapeCapB", _capB);
+            _mpb.SetFloat("_DrapeCount", _count);
+            targetRenderer.SetPropertyBlock(_mpb);
+            return;
+        }
         if (_mode == 1)
         {
             float amount = (coverTime > 0.001f) ? Mathf.Clamp01(t / coverTime) : 1f;
