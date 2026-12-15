@@ -118,7 +118,7 @@ public class CocoonGroupLinkerEditor : Editor
             if (follower != null)
             {
                 found++;
-                UnityEngine.Object owner = FindOwner(follower, root);
+                UnityEngine.Object owner = FindOwner(follower);
                 if (owner != null) { owners.Add(owner); }
             }
             decals.Add(r);
@@ -172,20 +172,21 @@ public class CocoonGroupLinkerEditor : Editor
         return null;
     }
 
-    private static UnityEngine.Object FindOwner(UdonSharpBehaviour follower, Transform root)
+    private static UnityEngine.Object FindOwner(UdonSharpBehaviour follower)
     {
         // 追従スクリプトの core は集める元の外を指すことがあるので、親をたどる前に見る
         FieldInfo field = follower.GetType().GetField("core", BindingFlags.Public | BindingFlags.Instance);
         UnityEngine.Object core = field != null ? field.GetValue(follower) as UnityEngine.Object : null;
-        if (core != null) { return core; }
+        if (core != null && IsTypeNamed(core.GetType(), RestraintCoreTypeName)) { return core; }
 
+        // 実行時の GetComponent → GetComponentInParent と同じ探し方。親は非アクティブを飛ばす
         for (Transform t = follower.transform; t != null; t = t.parent)
         {
+            if (t != follower.transform && !t.gameObject.activeInHierarchy) { continue; }
             foreach (MonoBehaviour b in t.GetComponents<MonoBehaviour>())
             {
                 if (b != null && IsTypeNamed(b.GetType(), RestraintCoreTypeName)) { return b; }
             }
-            if (t == root) { break; }
         }
         return null;
     }
