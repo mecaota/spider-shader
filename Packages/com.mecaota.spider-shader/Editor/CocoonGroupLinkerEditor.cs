@@ -17,7 +17,9 @@ public class CocoonGroupLinkerEditor : Editor
 
     private void OnEnable()
     {
-        Transform self = ((CocoonGroupLinker)target).transform;
+        CocoonGroupLinker linker = target as CocoonGroupLinker;
+        if (linker == null) return;
+        Transform self = linker.transform;
         _collectRoot = self.parent != null ? self.parent : self;
     }
 
@@ -107,7 +109,7 @@ public class CocoonGroupLinkerEditor : Editor
     {
         List<Renderer> decals = new List<Renderer>();
         List<UdonSharpBehaviour> followers = new List<UdonSharpBehaviour>();
-        HashSet<Transform> owners = new HashSet<Transform>();
+        HashSet<UnityEngine.Object> owners = new HashSet<UnityEngine.Object>();
         int found = 0;
         foreach (Renderer r in root.GetComponentsInChildren<Renderer>(true))
         {
@@ -116,7 +118,7 @@ public class CocoonGroupLinkerEditor : Editor
             if (follower != null)
             {
                 found++;
-                Transform owner = FindOwner(follower.transform, root);
+                UnityEngine.Object owner = FindOwner(follower, root);
                 if (owner != null) { owners.Add(owner); }
             }
             decals.Add(r);
@@ -153,31 +155,35 @@ public class CocoonGroupLinkerEditor : Editor
 
     private static UdonSharpBehaviour FindFollower(Transform from, Transform root)
     {
-        // RestraintCore も targetPlayerId を持つので、追従スクリプトの型を先に探す
-        UdonSharpBehaviour fallback = null;
+        // RestraintCore も targetPlayerId を持つので、同じ階層では追従スクリプトの型を先に見る
         for (Transform t = from; t != null; t = t.parent)
         {
-            foreach (UdonSharpBehaviour b in t.GetComponents<UdonSharpBehaviour>())
+            UdonSharpBehaviour[] behaviours = t.GetComponents<UdonSharpBehaviour>();
+            foreach (UdonSharpBehaviour b in behaviours)
             {
-                if (b == null) { continue; }
-                if (IsFollowerType(b.GetType())) { return b; }
-                if (fallback == null && !IsTypeNamed(b.GetType(), RestraintCoreTypeName) && HasTargetPlayerId(b))
-                {
-                    fallback = b;
-                }
+                if (b != null && IsFollowerType(b.GetType())) { return b; }
+            }
+            foreach (UdonSharpBehaviour b in behaviours)
+            {
+                if (b != null && !IsTypeNamed(b.GetType(), RestraintCoreTypeName) && HasTargetPlayerId(b)) { return b; }
             }
             if (t == root) { break; }
         }
-        return fallback;
+        return null;
     }
 
-    private static Transform FindOwner(Transform from, Transform root)
+    private static UnityEngine.Object FindOwner(UdonSharpBehaviour follower, Transform root)
     {
-        for (Transform t = from; t != null; t = t.parent)
+        // 追従スクリプトの core は集める元の外を指すことがあるので、親をたどる前に見る
+        FieldInfo field = follower.GetType().GetField("core", BindingFlags.Public | BindingFlags.Instance);
+        UnityEngine.Object core = field != null ? field.GetValue(follower) as UnityEngine.Object : null;
+        if (core != null) { return core; }
+
+        for (Transform t = follower.transform; t != null; t = t.parent)
         {
             foreach (MonoBehaviour b in t.GetComponents<MonoBehaviour>())
             {
-                if (b != null && IsTypeNamed(b.GetType(), RestraintCoreTypeName)) { return t; }
+                if (b != null && IsTypeNamed(b.GetType(), RestraintCoreTypeName)) { return b; }
             }
             if (t == root) { break; }
         }
