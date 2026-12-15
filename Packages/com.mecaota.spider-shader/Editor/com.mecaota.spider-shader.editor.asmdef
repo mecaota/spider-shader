@@ -2,7 +2,9 @@
     "name": "com.mecaota.spider-shader.Editor",
     "rootNamespace": "",
     "references": [
-        "com.mecaota.spider-shader"
+        "com.mecaota.spider-shader",
+        "UdonSharp.Editor",
+        "UdonSharp.Runtime"
     ],
     "includePlatforms": [
         "Editor"
