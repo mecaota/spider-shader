@@ -10,8 +10,16 @@ using UnityEngine;
 public class CocoonGroupLinkerEditor : Editor
 {
     private const string GroupProperty = "_GroupBulge";
+    private const string RestraintCoreTypeName = "RestraintCore";
+    private static readonly string[] FollowerTypeNames = { "PlayerBoneConstraint", "PlayerRestraintConstraint" };
 
     private Transform _collectRoot;
+
+    private void OnEnable()
+    {
+        Transform self = ((CocoonGroupLinker)target).transform;
+        _collectRoot = self.parent != null ? self.parent : self;
+    }
 
     public override void OnInspectorGUI()
     {
@@ -87,12 +95,6 @@ public class CocoonGroupLinkerEditor : Editor
 
     private void DrawCollect(CocoonGroupLinker linker)
     {
-        if (_collectRoot == null)
-        {
-            Transform parent = linker.transform.parent;
-            _collectRoot = parent != null ? parent : linker.transform;
-        }
-
         EditorGUILayout.Space();
         _collectRoot = (Transform)EditorGUILayout.ObjectField("集める元", _collectRoot, typeof(Transform), true);
         using (new EditorGUI.DisabledScope(_collectRoot == null))
@@ -105,14 +107,26 @@ public class CocoonGroupLinkerEditor : Editor
     {
         List<Renderer> decals = new List<Renderer>();
         List<UdonSharpBehaviour> followers = new List<UdonSharpBehaviour>();
+        HashSet<Transform> owners = new HashSet<Transform>();
         int found = 0;
         foreach (Renderer r in root.GetComponentsInChildren<Renderer>(true))
         {
             if (!IsGroupDecal(r)) { continue; }
             UdonSharpBehaviour follower = FindFollower(r.transform, root);
-            if (follower != null) { found++; }
+            if (follower != null)
+            {
+                found++;
+                Transform owner = FindOwner(follower.transform, root);
+                if (owner != null) { owners.Add(owner); }
+            }
             decals.Add(r);
             followers.Add(follower);
+        }
+
+        if (decals.Count == 0)
+        {
+            Debug.LogWarning("[CocoonGroupLinker] " + root.name + " の子に、まとめ描きできる繭(CocoonDecal)が見つかりませんでした。何も変えていません", target);
+            return;
         }
 
         serializedObject.Update();
@@ -131,19 +145,61 @@ public class CocoonGroupLinkerEditor : Editor
         serializedObject.ApplyModifiedProperties();
 
         Debug.Log("[CocoonGroupLinker] " + root.name + " の子から Decals を " + decals.Count + " 個、Followers を " + found + " 個入れました", target);
+        if (owners.Count >= 2)
+        {
+            Debug.LogWarning("[CocoonGroupLinker] 集めた繭の持ち主が複数に分かれています。linker は 1 人に 1 つ置き、集める元をその人の繭の親にしてください", target);
+        }
     }
 
     private static UdonSharpBehaviour FindFollower(Transform from, Transform root)
     {
+        // RestraintCore も targetPlayerId を持つので、追従スクリプトの型を先に探す
+        UdonSharpBehaviour fallback = null;
         for (Transform t = from; t != null; t = t.parent)
         {
             foreach (UdonSharpBehaviour b in t.GetComponents<UdonSharpBehaviour>())
             {
-                if (b != null && HasTargetPlayerId(b)) { return b; }
+                if (b == null) { continue; }
+                if (IsFollowerType(b.GetType())) { return b; }
+                if (fallback == null && !IsTypeNamed(b.GetType(), RestraintCoreTypeName) && HasTargetPlayerId(b))
+                {
+                    fallback = b;
+                }
+            }
+            if (t == root) { break; }
+        }
+        return fallback;
+    }
+
+    private static Transform FindOwner(Transform from, Transform root)
+    {
+        for (Transform t = from; t != null; t = t.parent)
+        {
+            foreach (MonoBehaviour b in t.GetComponents<MonoBehaviour>())
+            {
+                if (b != null && IsTypeNamed(b.GetType(), RestraintCoreTypeName)) { return t; }
             }
             if (t == root) { break; }
         }
         return null;
+    }
+
+    private static bool IsFollowerType(System.Type type)
+    {
+        foreach (string name in FollowerTypeNames)
+        {
+            if (IsTypeNamed(type, name)) { return true; }
+        }
+        return false;
+    }
+
+    private static bool IsTypeNamed(System.Type type, string name)
+    {
+        for (System.Type t = type; t != null; t = t.BaseType)
+        {
+            if (t.Name == name) { return true; }
+        }
+        return false;
     }
 
     private static bool IsGroupDecal(Renderer r)
