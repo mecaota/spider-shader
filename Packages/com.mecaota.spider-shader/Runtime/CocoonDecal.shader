@@ -604,12 +604,16 @@ Shader "mecaota/CocoonDecal"
         float4 _EvenGirthB;       // xyz = 筒の上端、w = 体の一番太い所の半径 m（0 以下 = 渡されていない）
         float  _GlueStencilRef;   // 繭プロジェクターと組んでいるか（0 でない）を頂点で見る（パス 6）
 
-        // 筒（カプセル）の軸の両端 a・b と半径 r。使わないときは false
-        bool SC_GirthCapsule(out float3 a, out float3 b, out float r)
+        // 筒（カプセル）の軸の両端 a・b と半径 r。使わないときは false。
+        // eyeA・eyeB は「カメラが筒の中か」を決めるための両端（今の半径 r ぶんだけ内側）。a・b は太る途中に
+        // rc - r だけ短いので、a・b で決めると捕まった本人の目（頭の上の方）が筒の外になってしまう
+        bool SC_GirthCapsule(out float3 a, out float3 b, out float r, out float3 eyeA, out float3 eyeB)
         {
             a = float3(0.0, 0.0, 0.0);
             b = a;
             r = 0.0;
+            eyeA = a;
+            eyeB = a;
             if (_EvenGirth <= 0.001 || SCG_Lead() || SCG_Hidden()) return false;
             float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);
             float3 colY = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
@@ -661,6 +665,9 @@ Shader "mecaota/CocoonDecal"
             float inset = min(rc, 0.5 * L);
             a = lo + u * inset;
             b = hi - u * inset;
+            float insetEye = min(r, 0.5 * L);
+            eyeA = lo + u * insetEye;
+            eyeB = hi - u * insetEye;
             return r > 1e-4;
         }
 
@@ -715,10 +722,10 @@ Shader "mecaota/CocoonDecal"
         // この画素の視線と筒の手前の交点の、視線方向の深さ m（無ければ 1e6）。
         // rayPerZ = 視線方向の深さ 1 m あたりのワールドの進み（Pass 2 / 3 と同じもの）。
         // カメラが筒の中（捕まった本人・抱きついている人）なら描かない（中から見た繭は視界ジャックの役目）。
-        // 中かどうかは左右の目で食い違わないよう、両目の中点で決める
-        float SC_GirthDepth(float3 rayPerZ, float3 a, float3 b, float r)
+        // 中かどうかは左右の目で食い違わないよう、両目の中点で決める（両端は eyeA・eyeB。SC_GirthCapsule を参照）
+        float SC_GirthDepth(float3 rayPerZ, float3 a, float3 b, float r, float3 eyeA, float3 eyeB)
         {
-            if (SC_SegmentDist(SC_MonoCameraPos(), a, b) < r) return 1e6;
+            if (SC_SegmentDist(SC_MonoCameraPos(), eyeA, eyeB) < r) return 1e6;
             float len = max(length(rayPerZ), 1e-6);
             float t   = SC_RayCapsuleNear(_WorldSpaceCameraPos, rayPerZ / len, a, b, r);
             if (t <= 0.0) return 1e6;
@@ -814,10 +821,10 @@ Shader "mecaota/CocoonDecal"
             {
                 float3 rd  = normalize(worldDir);
                 float3 eye = SC_MonoCameraPos();
-                float3 ga, gb;
+                float3 ga, gb, eyeA, eyeB;
                 float  gr;
                 float  t = -1.0;
-                bool   tube = SC_GirthCapsule(ga, gb, gr) && SC_SegmentDist(eye, ga, gb) < gr;
+                bool   tube = SC_GirthCapsule(ga, gb, gr, eyeA, eyeB) && SC_SegmentDist(eye, ga, gb) < gr;
                 if (tube) t = SC_RayCapsuleFar(_WorldSpaceCameraPos, rd, ga, gb, gr);
                 if (t > 0.0)
                 {
@@ -1128,10 +1135,10 @@ Shader "mecaota/CocoonDecal"
                 float3 rayPerZ = i.worldDir / max(viewZ, 1e-5);
 
                 // 太さをそろえた繭（筒）の手前の面の深さ（筒を使わない・当たらないときは 1e6）
-                float3 girA, girB;
+                float3 girA, girB, girEyeA, girEyeB;
                 float  girR;
                 float  zGirth = 1e6;
-                [branch] if (SC_GirthCapsule(girA, girB, girR)) zGirth = SC_GirthDepth(rayPerZ, girA, girB, girR);
+                [branch] if (SC_GirthCapsule(girA, girB, girR, girEyeA, girEyeB)) zGirth = SC_GirthDepth(rayPerZ, girA, girB, girR, girEyeA, girEyeB);
                 if (!hasDepth && zGirth > 1e5) discard;   // 投影先の表面も筒も無い（空）なら描かない
 
                 // 許容距離 _ProjectRange（ワールドm）: 円筒より近い距離にあるメッシュ
@@ -1432,10 +1439,10 @@ Shader "mecaota/CocoonDecal"
                 float3 rayPerZ = i.worldDir / max(viewZ, 1e-5);
 
                 // 太さをそろえた繭（筒）。Pass 2 と同じ
-                float3 girA, girB;
+                float3 girA, girB, girEyeA, girEyeB;
                 float  girR;
                 float  zGirth = 1e6;
-                [branch] if (SC_GirthCapsule(girA, girB, girR)) zGirth = SC_GirthDepth(rayPerZ, girA, girB, girR);
+                [branch] if (SC_GirthCapsule(girA, girB, girR, girEyeA, girEyeB)) zGirth = SC_GirthDepth(rayPerZ, girA, girB, girR, girEyeA, girEyeB);
                 if (!hasDepth && zGirth > 1e5) discard;   // 投影先の表面も筒も無ければ描かない
 
                 // 円筒＋許容距離の中の表面のみ glue（床・天井ゾーンは除外）
@@ -1594,12 +1601,12 @@ Shader "mecaota/CocoonDecal"
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
-                float3 girA, girB;
+                float3 girA, girB, girEyeA, girEyeB;
                 float  girR;
-                if (!SC_GirthCapsule(girA, girB, girR)) discard;
+                if (!SC_GirthCapsule(girA, girB, girR, girEyeA, girEyeB)) discard;
                 float3 camFwd  = -UNITY_MATRIX_V[2].xyz;
                 float3 rayPerZ = i.worldDir / max(dot(i.worldDir, camFwd), 1e-5);
-                float  zGirth  = SC_GirthDepth(rayPerZ, girA, girB, girR);
+                float  zGirth  = SC_GirthDepth(rayPerZ, girA, girB, girR, girEyeA, girEyeB);
                 if (zGirth > 1e5) discard;
 
                 // 筒より手前に物（柱・他の人・床）が見えていれば描かない

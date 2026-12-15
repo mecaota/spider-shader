@@ -116,14 +116,6 @@ float SCG_GroupSD(float3 p)
     return SCG_GroupSDAndAxis(p, c, ax);
 }
 
-// 点 p を巻いている骨の軸（単独は自分、代表は p を一番内側に含む仲間の軸）
-void SCG_OwnerAxis(float3 p, out float3 c, out float3 ax)
-{
-    c  = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
-    ax = normalize(float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21));
-    if (SCG_Lead()) SCG_GroupSDAndAxis(p, c, ax);
-}
-
 // 体表の向き n（カメラ側を向いた世界法線）が、巻いている骨の軸から見て外向きか。
 // 自分の手足の表面は軸から外を向く（内積≒1）。輪の中に入り込んだ別の部位
 // （腕の内側・隣の腿など）の、こちらを向いた面は内向き（内積<0）になるので除ける
@@ -134,13 +126,6 @@ bool SCG_FacingOKAt(float3 p, float3 n, float3 c, float3 ax)
     float  l   = length(rad);
     if (l < 1e-4) return true;
     return dot(n, rad / l) >= _WrapFacing;
-}
-
-bool SCG_FacingOK(float3 p, float3 n)
-{
-    float3 c, ax;
-    SCG_OwnerAxis(p, c, ax);
-    return SCG_FacingOKAt(p, n, c, ax);
 }
 
 // 軸 (c, ax) に対するカメラの垂直方向と、軸沿い視線で緩めたしきい値（判定不要なら false）
@@ -175,16 +160,6 @@ bool SCG_FrontSideOKAt(float3 p, float3 c, float3 ax)
     float  th;
     if (!SCG_FrontSideSetup(c, ax, vcDir, th)) return true;
     return SCG_FrontSideTest(p, c, ax, vcDir, th);
-}
-
-// 点 p が巻いている骨の軸よりカメラ側にあるか（_WrapFrontOnly。-1 で無効）。
-// 左右の目で判定が割れないよう両目の中点を使い、軸に沿った視線ではしきい値を緩める
-bool SCG_FrontSideOK(float3 p)
-{
-    if (_WrapFrontOnly <= -0.999) return true;
-    float3 c, ax;
-    SCG_OwnerAxis(p, c, ax);
-    return SCG_FrontSideOKAt(p, c, ax);
 }
 
 // 代表のときは、まとめた繭を包む大きさまで箱を広げる（頂点シェーダーと
