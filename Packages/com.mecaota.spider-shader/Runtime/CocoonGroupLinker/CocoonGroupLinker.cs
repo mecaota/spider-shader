@@ -16,7 +16,8 @@ using UnityEngine;
 /// ・followers（PlayerBoneConstraint など targetPlayerId を持つ追従器）を decals と同じ並びで
 ///   設定すると、装着中の繭だけを、同じプレイヤーの繭どうしでまとめる
 ///
-/// 負荷対策（数百個の繭を登録しても重くならないように）:
+/// 負荷対策（登録数が多くても、見回り以外のフレームは表示中の繭だけを調べる。
+/// 表示中の繭どうしの総当たりは数の 2 乗で増えるので、1 人に 1 つの linker を置くのがよい）:
 /// ・全部の繭を調べ直す（新しく表示された繭を拾う）のは scanInterval 秒おきだけ
 ///   （新しく表示された繭は、最大 scanInterval 秒だけ単独で描かれてからまとまる）
 /// ・それ以外のフレームは、表示中だった繭だけを測り直す（表示中が 2 つ未満なら何もしない）
@@ -24,8 +25,10 @@ using UnityEngine;
 ///
 /// 注意:
 /// ・円筒の式はシェーダーの CocoonDecal（箱の内接円筒）と一致させる
-/// ・追従器がボーン位置へ動かした後に読むため PostLateUpdate で動く
+/// ・追従器（既定の実行順 0、PostLateUpdate でボーン位置へ動く）より後に読むため、
+///   実行順を 100 にして PostLateUpdate で動く
 /// </summary>
+[DefaultExecutionOrder(100)]
 [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
 public class CocoonGroupLinker : UdonSharpBehaviour
 {
@@ -46,6 +49,9 @@ public class CocoonGroupLinker : UdonSharpBehaviour
 
     [Tooltip("代表の描画範囲（箱）を仲間の円筒より少し大きめに取る余白(m)")]
     public float wrapMargin = 0.02f;
+
+    [Tooltip("0 で無効。0 より大きいと、Link Distance・Unlink Hysteresis・Wrap Margin を「円筒の半径 ÷ この値」の倍率で伸縮する（アバターの大きさに合わせる）。基準にするアバターの円筒の半径(m)を入れる")]
+    public float referenceRadius = 0f;
 
     [Tooltip("全部の繭を調べ直して、新しく表示された繭を拾う間隔（秒）")]
     public float scanInterval = 1f;
@@ -138,7 +144,8 @@ public class CocoonGroupLinker : UdonSharpBehaviour
                 int j = _list[b];
                 if (_player[i] != _player[j]) { continue; }
                 bool wasLinked = _previousGroup[i] >= 0 && _previousGroup[i] == _previousGroup[j];
-                float threshold = linkDistance + (wasLinked ? Mathf.Max(unlinkHysteresis, 0f) : 0f);
+                float threshold = (linkDistance + (wasLinked ? Mathf.Max(unlinkHysteresis, 0f) : 0f))
+                    * SizeScale((_radius[i] + _radius[j]) * 0.5f);
                 if (Gap(i, j) < threshold) { Union(i, j); }
             }
         }
@@ -188,6 +195,12 @@ public class CocoonGroupLinker : UdonSharpBehaviour
             int i = _list[a];
             _previousGroup[i] = _nextGroup[i];
         }
+    }
+
+    // 新しく表示した繭を、次の見回りを待たずに拾わせる（SendCustomEvent から呼ぶ）
+    public void _Rescan()
+    {
+        _nextScan = 0f;
     }
 
     private void OnDisable()
@@ -258,8 +271,9 @@ public class CocoonGroupLinker : UdonSharpBehaviour
             yMax = Mathf.Max(yMax, y + axialExt);
             rad = Mathf.Max(rad, radial + radialExt);
         }
-        float half = (yMax - yMin) * 0.5f + wrapMargin;
-        rad += wrapMargin;
+        float wrap = wrapMargin * SizeScale(_radius[lead]);
+        float half = (yMax - yMin) * 0.5f + wrap;
+        rad += wrap;
         Vector3 center = c0 + a * ((yMin + yMax) * 0.5f);
         _mpb.SetVector("_GroupCylA", new Vector4(center.x, center.y, center.z, rad));
         _mpb.SetVector("_GroupCylB", new Vector4(a.x * half, a.y * half, a.z * half, 0f));
@@ -317,6 +331,7 @@ public class CocoonGroupLinker : UdonSharpBehaviour
         if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) { return false; }
         Material m = r.sharedMaterial;
         if (m == null) { return false; }
+        if (!m.HasProperty("_GroupBulge")) { return false; }
         Transform t = r.transform;
         Vector3 s = t.lossyScale;
         float rad = 0.5f * Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z));
@@ -364,6 +379,11 @@ public class CocoonGroupLinker : UdonSharpBehaviour
         Vector3 q1 = p1 + d1 * s;
         Vector3 q2 = p2 + d2 * t;
         return Vector3.Distance(q1, q2) - (_radius[i] + _radius[j]) * linkRadiusScale;
+    }
+
+    private float SizeScale(float radius)
+    {
+        return referenceRadius > 0f ? radius / referenceRadius : 1f;
     }
 
     private int Find(int i)
