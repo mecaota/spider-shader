@@ -605,8 +605,9 @@ Shader "mecaota/CocoonDecal"
         float  _GlueStencilRef;   // 繭プロジェクターと組んでいるか（0 でない）を頂点で見る（パス 6）
 
         // 筒（カプセル）の軸の両端 a・b と半径 r。使わないときは false。
-        // eyeA・eyeB は「カメラが筒の中か」を決めるための両端（今の半径 r ぶんだけ内側）。a・b は太る途中に
-        // rc - r だけ短いので、a・b で決めると捕まった本人の目（頭の上の方）が筒の外になってしまう
+        // eyeA・eyeB は「捕まった本人の目が筒の中か」を決めるための両端（今の半径 r ぶんだけ内側）。a・b は太る途中に
+        // rc - r だけ短いので、a・b で決めると本人の目（頭の上の方）が筒の外になってしまう。
+        // 太る途中でなければ（_EvenGirthEndsAt が _EvenGirth 以下）a・b と同じ
         bool SC_GirthCapsule(out float3 a, out float3 b, out float r, out float3 eyeA, out float3 eyeB)
         {
             a = float3(0.0, 0.0, 0.0);
@@ -722,10 +723,15 @@ Shader "mecaota/CocoonDecal"
         // この画素の視線と筒の手前の交点の、視線方向の深さ m（無ければ 1e6）。
         // rayPerZ = 視線方向の深さ 1 m あたりのワールドの進み（Pass 2 / 3 と同じもの）。
         // カメラが筒の中（捕まった本人・抱きついている人）なら描かない（中から見た繭は視界ジャックの役目）。
-        // 中かどうかは左右の目で食い違わないよう、両目の中点で決める（両端は eyeA・eyeB。SC_GirthCapsule を参照）
+        // 中かどうかは左右の目で食い違わないよう、両目の中点で決める。
+        // 捕まった本人のカメラ（_JackHead.w が正で、頭から w m 以内。本人のクライアントだけ w が正になる）だけは、
+        // 長い方（eyeA・eyeB）でも中と見なす。ほかの人まで長い方で決めると、頭のそばに顔を寄せた人から筒が消える
         float SC_GirthDepth(float3 rayPerZ, float3 a, float3 b, float r, float3 eyeA, float3 eyeB)
         {
-            if (SC_SegmentDist(SC_MonoCameraPos(), eyeA, eyeB) < r) return 1e6;
+            float3 cam = SC_MonoCameraPos();
+            if (SC_SegmentDist(cam, a, b) < r) return 1e6;
+            bool ownCam = _JackHead.w > 1e-5 && distance(cam, _JackHead.xyz) < _JackHead.w;
+            if (ownCam && SC_SegmentDist(cam, eyeA, eyeB) < r) return 1e6;
             float len = max(length(rayPerZ), 1e-6);
             float t   = SC_RayCapsuleNear(_WorldSpaceCameraPos, rayPerZ / len, a, b, r);
             if (t <= 0.0) return 1e6;
