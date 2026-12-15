@@ -51,6 +51,7 @@ Website/                              配布ページのテンプレート
 | `SpiderCocoon_Sheet.cginc` | 表面の模様「蜘蛛の巣ドレープ風」（`_SurfaceStyle`） | 繭デカール |
 | `SpiderWeb_Core.cginc` | 巣の頂点・フラグメントの処理（`SpiderWeb.shader` の本体）。`SW_BAKE` を定義して include すると視線と光の向きが焼き込み用に置き換わり、巣の lilToon 焼き込み用の `Editor/Shaders/SpiderWebBaker.shader` と同じ式を共有する | 巣、巣の lilToon 焼き込み |
 | `SpiderCocoon_Pull.cginc` | 接触追従の変形（`SC_PULL_MAX = 16`） | 巣・繭・蜘蛛の巣ドレープ |
+| `SpiderCocoon_BodyWrap.cginc` | 体の形に沿う袋の頂点変形と、裾の広がりの補正(`TS_WrapVertex`・`TS_ApplyHem`)。体の 17 か所を uniform で受け取る。糸の見た目は含まない | パッケージ内のシェーダーはまだ使っていない(呼ぶ側が include する) |
 | `SpiderWeb_Drape.cginc` | 体に覆いかぶさる変形（`SW_DRAPE_MAX = 20`） | 巣・蜘蛛の巣ドレープ・糸の網 |
 | `SpiderSilk_Motion.cginc` | 揺れ・重力たゆみの波形 | 糸・巣 |
 | `SpiderGooSheet_BakedPattern.cginc` | 焼き込んだ模様の読み取り | 蜘蛛の巣ドレープ・糸の網 |
