@@ -39,7 +39,7 @@
 //     MaterialPropertyBlock で渡す。代表は仲間の円筒の和の中だけを共通の向きの帯で巻き、
 //     他の繭は描かない。Group Bulge > 0 は体表を厚い 1 つの繭（まとめ繭）へ膨らませ、近い部位間を糸でつなぐ。
 //     巻きの端では帯が細って途切れる（_GooEdgeFray）。輪に入り込んだ別の部位の面は
-//     体表の向きで除ける（_WrapFacing）。
+//     体表の向き（_WrapFacing）や軸よりカメラ側か（_WrapFrontOnly）で除ける。
 //
 //  ★ 巻きアニメ（_WindEnable / _WindProgress）: 帯（螺旋）を糸に沿って少しずつ伸ばし、
 //     糸の先端が体の周りをぐるぐる回りながら進む。層を 1 枚ずつ往復して巻き、帯の間の膜も
@@ -47,9 +47,9 @@
 //     同じ関数で塗るので、包まれる本人の視界にも糸が巻かれていく。実装は
 //     CGINC/SpiderCocoon_Goo.cginc（SC_CompositeGoo）。OFF（既定）は従来どおり完成した繭。
 //
-//  ★ 太さをそろえる（_EvenGirth、2026-10-25）: 体に沿って巻いた繭はミイラのように見えるので、
+//  ★ 太さをそろえる（_EvenGirth / _EvenGirthEndsAt、2026-10-25）: 体に沿って巻いた繭はミイラのように見えるので、
 //     体の一番太い所に合わせた「太さのそろった筒」（両端が丸いカプセル）を体の繭と重ね、手前の方を描く。
-//     0 で今までどおり、1 で体全体が筒の中に入る。筒は式で交点を求めるので、体の輪郭の外にも描ける。
+//     0 で今までどおり、1 で体全体が筒の中に入る。_EvenGirthEndsAt に終値を入れると、両端の球の中心を終値基準にして太る途中で頭上に飛び出すのを防ぐ（0 で無効）。筒は式で交点を求めるので、体の輪郭の外にも描ける。
 //     筒の位置と太さは繭プロジェクターの駆動スクリプトが骨から渡す（渡されていないときは、この箱の円柱）。
 //     繭プロジェクターの目印の無い画素の筒は Pass 6（EVEN_GIRTH）が描く。
 //
@@ -147,6 +147,7 @@ Shader "mecaota/CocoonDecal"
         // （_EvenGirthA / _EvenGirthB）。渡されていないときは、この箱の円柱を、箱からはみ出さない太さに収めて筒にする
         [Header(Even Girth)]
         _EvenGirth          ("太さをそろえる 0=体に沿う 1=均一な繭 (Even Girth)", Range(0, 1)) = 0
+        _EvenGirthEndsAt    ("太さをそろえる終値 0で無効 (Even Girth Ends At)", Range(0, 1)) = 0
         [HideInInspector] _EvenGirthA ("Even Girth Bottom xyz (script)", Vector) = (0, 0, 0, 0)
         [HideInInspector] _EvenGirthB ("Even Girth Top xyz w=Radius (script)", Vector) = (0, 0, 0, 0)
 
@@ -223,6 +224,7 @@ Shader "mecaota/CocoonDecal"
         // 軸から見て、体表の向き（法線）が外向きの度合いがこの値未満の面を除く。-1 で無効
         [Header(Facing Cull)]
         _WrapFacing         ("他の部位を除く面の向き -1で無効 (Facing Cull)", Range(-1, 1)) = -1
+        _WrapFrontOnly      ("軸より手前の面だけ巻く -1で無効 (Wrap Front Only)", Range(-1, 1)) = -1
 
         [Header(Vision Jack)]
         [Toggle] _VisionJackEnable ("視界ジャック有効 (Vision Jack)", Float) = 1
@@ -480,16 +482,17 @@ Shader "mecaota/CocoonDecal"
             return abs(nW.y) > _GroundNormalY;
         }
 
-        // 体表の向きで「輪の中に入り込んだ別の部位」を除く（_WrapFacing。-1 で無効）
-        bool SC_WrapFacingOK(float2 uv, float rawDepth, float3 worldPos)
+        // 体表の向きと軸からの前後で「輪の中に入り込んだ別の部位」を除く（_WrapFacing / _WrapFrontOnly。-1 で無効）
+        bool SC_WrapFacingOKAt(float2 uv, float rawDepth, float3 worldPos, float3 c, float3 ax)
         {
+            if (!SCG_FrontSideOKAt(worldPos, c, ax)) return false;
             if (_WrapFacing <= -0.999) return true;
             float3 nW;
             // 細い手首でも向きが取れるよう、床判定より細かい間隔（約 1cm）で復元する。
             // 向きが取れない輪郭の画素は残す（除くと縁が欠ける）
             if (!SC_SurfaceNormalW(uv, rawDepth, 0.01, nW)) return true;
             if (dot(nW, _WorldSpaceCameraPos - worldPos) < 0.0) nW = -nW;   // 見えている面はカメラを向く
-            return SCG_FacingOK(worldPos, nW);
+            return SCG_FacingOKAt(worldPos, nW, c, ax);
         }
 
         // 視界ジャック（包まれ演出）の発火判定。vert/frag で同一のこの関数を使い、
@@ -585,6 +588,8 @@ Shader "mecaota/CocoonDecal"
         //   0   … 筒が無い（今までどおり）
         //   途中 … 細い所（首・脚の間・足首）から先に筒で埋まり、太い所はまだ体の形が見える
         //   1   … 体の繭がすべて筒の中に入り、太さのそろった繭になる
+        // 両端の球の中心は上下の端から半径ぶん内側に入れる（_EvenGirthEndsAt > _EvenGirth の間は終値の半径 rc で
+        // 決めるため、太る途中は両端が rc - r だけ短くなり頭の上へ飛び出さない。0 で無効＝従来どおり）。
         // 筒は深度テクスチャを使わずに式で交点を求めるので、体の輪郭の外（脚の間の背景など）にも描ける。
         // 見えている面の深さと比べて、筒より手前に物（柱・他の人）がある画素には描かない。
         // 帯の模様は角度と高さで決まる（SC_ShadeCocoonAtEx）ので、体の繭と筒の境目でも帯が続く。
@@ -593,17 +598,23 @@ Shader "mecaota/CocoonDecal"
         // まとめ描き（CocoonGroupLinker）の繭では使わない。
         // ---------------------------------------------------------------------
         float  _EvenGirth;
+        float  _EvenGirthEndsAt;
         static const float _EvenGirthMargin = 0.02;
         float4 _EvenGirthA;       // xyz = 筒の下端（ワールド）
         float4 _EvenGirthB;       // xyz = 筒の上端、w = 体の一番太い所の半径 m（0 以下 = 渡されていない）
         float  _GlueStencilRef;   // 繭プロジェクターと組んでいるか（0 でない）を頂点で見る（パス 6）
 
-        // 筒（カプセル）の軸の両端 a・b と半径 r。使わないときは false
-        bool SC_GirthCapsule(out float3 a, out float3 b, out float r)
+        // 筒（カプセル）の軸の両端 a・b と半径 r。使わないときは false。
+        // eyeA・eyeB は「捕まった本人の目が筒の中か」を決めるための両端（今の半径 r ぶんだけ内側）。a・b は太る途中に
+        // rc - r だけ短いので、a・b で決めると本人の目（頭の上の方）が筒の外になってしまう。
+        // 太る途中でなければ（_EvenGirthEndsAt が _EvenGirth 以下）a・b と同じ
+        bool SC_GirthCapsule(out float3 a, out float3 b, out float r, out float3 eyeA, out float3 eyeB)
         {
             a = float3(0.0, 0.0, 0.0);
             b = a;
             r = 0.0;
+            eyeA = a;
+            eyeB = a;
             if (_EvenGirth <= 0.001 || SCG_Lead() || SCG_Hidden()) return false;
             float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);
             float3 colY = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
@@ -625,16 +636,19 @@ Shader "mecaota/CocoonDecal"
                 hi = c + colY * _HeightFit;
                 R  = _RadiusFit * 0.5 * (length(colX) + length(colZ));
             }
-            float k = saturate(_EvenGirth);
-            float T = max(_GlueThickness, 0.0);
-            r = k * (max(R + _EvenGirthMargin, 0.0) + T);
-            // 両端も体の繭（厚み T）を包むよう k·T だけのばし、丸い端がそこで終わるよう軸を半径ぶん縮める
+            float k  = saturate(_EvenGirth);
+            float kc = max(k, saturate(_EvenGirthEndsAt));
+            float T  = max(_GlueThickness, 0.0);
+            float rk = max(R + _EvenGirthMargin, 0.0) + T;
+            r        = k * rk;
+            float rc = kc * rk;
+            // 両端の球の中心は太り終わった半径 rc で決め、細い途中で端が頭の上へ飛び出すのを防ぐ
             float3 ab = hi - lo;
             float  L  = length(ab);
             float3 u  = (L > 1e-5) ? ab / L : normalize(colY);
-            lo -= u * (k * T);
-            hi += u * (k * T);
-            L  += 2.0 * k * T;
+            lo -= u * (kc * T);
+            hi += u * (kc * T);
+            L  += 2.0 * kc * T;
             if (!fromBones)
             {
                 // 箱の円柱から作った筒は、箱の半幅・半分の高さから、ほつれ幅ぶん内側に収める
@@ -642,14 +656,19 @@ Shader "mecaota/CocoonDecal"
                 float fray  = max(_GooEdgeFray, 0.0);
                 float halfL = clamp(0.5 * L, 0.0, max(0.5 * length(colY) - fray, 0.0));
                 float3 mid  = 0.5 * (lo + hi);
-                r  = min(r, 0.5 * min(length(colX), length(colZ)) - fray);
+                float cap   = 0.5 * min(length(colX), length(colZ)) - fray;
+                r  = min(r, cap);
+                rc = min(rc, cap);
                 lo = mid - u * halfL;
                 hi = mid + u * halfL;
                 L  = 2.0 * halfL;
             }
-            float inset = min(r, 0.5 * L);
+            float inset = min(rc, 0.5 * L);
             a = lo + u * inset;
             b = hi - u * inset;
+            float insetEye = min(r, 0.5 * L);
+            eyeA = lo + u * insetEye;
+            eyeB = hi - u * insetEye;
             return r > 1e-4;
         }
 
@@ -704,10 +723,15 @@ Shader "mecaota/CocoonDecal"
         // この画素の視線と筒の手前の交点の、視線方向の深さ m（無ければ 1e6）。
         // rayPerZ = 視線方向の深さ 1 m あたりのワールドの進み（Pass 2 / 3 と同じもの）。
         // カメラが筒の中（捕まった本人・抱きついている人）なら描かない（中から見た繭は視界ジャックの役目）。
-        // 中かどうかは左右の目で食い違わないよう、両目の中点で決める
-        float SC_GirthDepth(float3 rayPerZ, float3 a, float3 b, float r)
+        // 中かどうかは左右の目で食い違わないよう、両目の中点で決める。
+        // 捕まった本人のカメラ（_JackHead.w が正で、頭から w m 以内。本人のクライアントだけ w が正になる）だけは、
+        // 長い方（eyeA・eyeB）でも中と見なす。ほかの人まで長い方で決めると、頭のそばに顔を寄せた人から筒が消える
+        float SC_GirthDepth(float3 rayPerZ, float3 a, float3 b, float r, float3 eyeA, float3 eyeB)
         {
-            if (SC_SegmentDist(SC_MonoCameraPos(), a, b) < r) return 1e6;
+            float3 cam = SC_MonoCameraPos();
+            if (SC_SegmentDist(cam, a, b) < r) return 1e6;
+            bool ownCam = _JackHead.w > 1e-5 && distance(cam, _JackHead.xyz) < _JackHead.w;
+            if (ownCam && SC_SegmentDist(cam, eyeA, eyeB) < r) return 1e6;
             float len = max(length(rayPerZ), 1e-6);
             float t   = SC_RayCapsuleNear(_WorldSpaceCameraPos, rayPerZ / len, a, b, r);
             if (t <= 0.0) return 1e6;
@@ -803,10 +827,10 @@ Shader "mecaota/CocoonDecal"
             {
                 float3 rd  = normalize(worldDir);
                 float3 eye = SC_MonoCameraPos();
-                float3 ga, gb;
+                float3 ga, gb, eyeA, eyeB;
                 float  gr;
                 float  t = -1.0;
-                bool   tube = SC_GirthCapsule(ga, gb, gr) && SC_SegmentDist(eye, ga, gb) < gr;
+                bool   tube = SC_GirthCapsule(ga, gb, gr, eyeA, eyeB) && SC_SegmentDist(eye, ga, gb) < gr;
                 if (tube) t = SC_RayCapsuleFar(_WorldSpaceCameraPos, rd, ga, gb, gr);
                 if (t > 0.0)
                 {
@@ -1117,10 +1141,10 @@ Shader "mecaota/CocoonDecal"
                 float3 rayPerZ = i.worldDir / max(viewZ, 1e-5);
 
                 // 太さをそろえた繭（筒）の手前の面の深さ（筒を使わない・当たらないときは 1e6）
-                float3 girA, girB;
+                float3 girA, girB, girEyeA, girEyeB;
                 float  girR;
                 float  zGirth = 1e6;
-                [branch] if (SC_GirthCapsule(girA, girB, girR)) zGirth = SC_GirthDepth(rayPerZ, girA, girB, girR);
+                [branch] if (SC_GirthCapsule(girA, girB, girR, girEyeA, girEyeB)) zGirth = SC_GirthDepth(rayPerZ, girA, girB, girR, girEyeA, girEyeB);
                 if (!hasDepth && zGirth > 1e5) discard;   // 投影先の表面も筒も無い（空）なら描かない
 
                 // 許容距離 _ProjectRange（ワールドm）: 円筒より近い距離にあるメッシュ
@@ -1192,15 +1216,30 @@ Shader "mecaota/CocoonDecal"
                 // 使うのは「表面が箱の中」のときだけ（glue の円柱・床テクスチャはどちらも箱の中）なので、
                 // 箱の外の表面では深度 4 タップを読まない。
                 bool isFlat = false;
-                [branch] if (all(abs(localPos) <= boxHalf))
+                // 印の上は本人の体なので、水平面も巻く
+                [branch] if (_GlueStencilRef < 0.5 && all(abs(localPos) <= boxHalf))
                     isFlat = SC_IsHorizontalSurface(screenUV, rawDepth);
 
                 // 床・天井ゾーンは糸を glue しない（後段でテクスチャ表示へ）
-                bool onGlue = !isFlat && (grouped
-                    ? (all(abs(localPos) <= boxHalf) && SCG_GroupSD(worldPos) <= _ProjectRange)
-                    : ((abs(localPos.y) <= limH) && (length(localPos.xz) <= limR)));
-                // 輪の中に入り込んだ別の部位の面は巻かない（_WrapFacing）
-                if (onGlue) onGlue = SC_WrapFacingOK(screenUV, rawDepth, worldPos);
+                float3 boxW    = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
+                float3 boxAx   = colY / max(sy, 1e-6);
+                float3 ownerC  = boxW;
+                float3 ownerAx = boxAx;
+                bool onGlue = false;
+                if (!isFlat)
+                {
+                    if (grouped)
+                    {
+                        if (all(abs(localPos) <= boxHalf))
+                            onGlue = SCG_GroupSDAndAxis(worldPos, ownerC, ownerAx) <= _ProjectRange;
+                    }
+                    else
+                    {
+                        onGlue = (abs(localPos.y) <= limH) && (length(localPos.xz) <= limR);
+                    }
+                }
+                // 輪の中に入り込んだ別の部位の面は巻かない（_WrapFacing / _WrapFrontOnly）
+                if (onGlue) onGlue = SC_WrapFacingOKAt(screenUV, rawDepth, worldPos, ownerC, ownerAx);
 
                 bool shellHit = false;
                 float zHit = eyeZ;   // 体の繭を描く面の深さ（筒と比べる）
@@ -1223,7 +1262,6 @@ Shader "mecaota/CocoonDecal"
 
                     if (onGlue) zShell = eyeZ - T;      // 前面の持ち上げ
 
-                    float3 boxW = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
                     float  zBox   = max(dot(boxW - _WorldSpaceCameraPos, camFwd), 0.05);
                     // 片目の縦横比は射影行列から取る（m11/m00 = アスペクト比）。
                     // _ScreenParams は Single-Pass(double-wide) VR で両目合計の幅を
@@ -1235,57 +1273,73 @@ Shader "mecaota/CocoonDecal"
                     // そのときはループ（深度 24 タップ）を丸ごと省く
                     [branch] if (reach)
                     {
-                    [loop]
-                    for (int ri = 1; ri <= 3; ++ri)
-                    {
-                        float d    = T * (float)ri / 3.0;                   // 横方向の距離（世界）
-                        float lift = sqrt(max(T * T - d * d, 0.0));         // その距離での持ち上げ量
-                        float rr   = 0.5 * UNITY_MATRIX_P._m11 * d / zBox;  // 画面 UV での半径
-
-                        // 8 方向は定数表（SC_GLUE_DIRS）。ループを展開して sincos を省く
-                        [unroll]
-                        for (int di = 0; di < 8; ++di)
+                        bool   frontOnly = _WrapFrontOnly > -0.999;
+                        float3 frontVc   = float3(0.0, 0.0, 0.0);
+                        float  frontTh   = -1.0;
+                        [branch] if (frontOnly && !grouped)
                         {
-                            float cA = SC_GLUE_DIRS[di].x, sA = SC_GLUE_DIRS[di].y;
-                            // uvS は片目ローカル 0..1。画面外は「棄却」ではなく
-                            // 端へクランプしてサンプルする（mono のサンプラーの
-                            // エッジクランプと同じ連続的な劣化になり、棄却の有無と
-                            // いう二値差が左右の目で食い違ってチラつくのを防ぐ。
-                            // 上限 1-1px は double-wide で隣の目の先頭テクセルを
-                            // 踏まないため）。
-                            float2 uvS = screenUV + float2(cA / aspect, sA) * rr;
-                            uvS = clamp(uvS, 0.0, 1.0 - SC_EyeTexelSize());
-
-                            float rdN = SC_SAMPLE_DEPTH_LOD(SC_DEPTH_UV(uvS));
-                            #if defined(UNITY_REVERSED_Z)
-                                if (rdN <= 1e-7) continue;
-                            #else
-                                if (rdN >= 1.0 - 1e-7) continue;
-                            #endif
-                            float zN = LinearEyeDepth(rdN);
-                            if (zN >= eyeZ - zStep) continue;               // 段差（輪郭）のみ対象
-
-                            // 近傍表面が glue 対象（円筒内）かを確認。
-                            // 近傍点は「そのピクセル(uvS)のレイ」上で厳密復元する。
-                            // 中心ピクセルのレイ×近傍の深度で代用すると、点が横に
-                            // 最大 _GlueThickness ぶんずれ、円筒境界での採否が狂う。
-                            float3 vq = SC_ViewPosAt(uvS, rdN);
-                            float3 pq = mul(UNITY_MATRIX_I_V, float4(vq, 1.0)).xyz;
-                            if (grouped)
-                            {
-                                // 仲間の円筒の中の表面も「盛る対象」＝輪郭がつながって太る
-                                if (SCG_GroupSD(pq) > _ProjectRange) continue;
-                            }
-                            else
-                            {
-                                float3 lq = mul(unity_WorldToObject, float4(pq, 1.0)).xyz;
-                                if (abs(lq.y) > limH) continue;
-                                if (length(lq.xz) > limR) continue;
-                            }
-
-                            zShell = min(zShell, zN - lift);
+                            frontOnly = SCG_FrontSideSetup(boxW, boxAx, frontVc, frontTh);
                         }
-                    }
+                        [loop]
+                        for (int ri = 1; ri <= 3; ++ri)
+                        {
+                            float d    = T * (float)ri / 3.0;                   // 横方向の距離（世界）
+                            float lift = sqrt(max(T * T - d * d, 0.0));         // その距離での持ち上げ量
+                            float rr   = 0.5 * UNITY_MATRIX_P._m11 * d / zBox;  // 画面 UV での半径
+
+                            // 8 方向は定数表（SC_GLUE_DIRS）。ループを展開して sincos を省く
+                            [unroll]
+                            for (int di = 0; di < 8; ++di)
+                            {
+                                float cA = SC_GLUE_DIRS[di].x, sA = SC_GLUE_DIRS[di].y;
+                                // uvS は片目ローカル 0..1。画面外は「棄却」ではなく
+                                // 端へクランプしてサンプルする（mono のサンプラーの
+                                // エッジクランプと同じ連続的な劣化になり、棄却の有無と
+                                // いう二値差が左右の目で食い違ってチラつくのを防ぐ。
+                                // 上限 1-1px は double-wide で隣の目の先頭テクセルを
+                                // 踏まないため）。
+                                float2 uvS = screenUV + float2(cA / aspect, sA) * rr;
+                                uvS = clamp(uvS, 0.0, 1.0 - SC_EyeTexelSize());
+
+                                float rdN = SC_SAMPLE_DEPTH_LOD(SC_DEPTH_UV(uvS));
+                                #if defined(UNITY_REVERSED_Z)
+                                    if (rdN <= 1e-7) continue;
+                                #else
+                                    if (rdN >= 1.0 - 1e-7) continue;
+                                #endif
+                                float zN = LinearEyeDepth(rdN);
+                                if (zN >= eyeZ - zStep) continue;               // 段差（輪郭）のみ対象
+
+                                // 近傍表面が glue 対象（円筒内）かを確認。
+                                // 近傍点は「そのピクセル(uvS)のレイ」上で厳密復元する。
+                                // 中心ピクセルのレイ×近傍の深度で代用すると、点が横に
+                                // 最大 _GlueThickness ぶんずれ、円筒境界での採否が狂う。
+                                float3 vq = SC_ViewPosAt(uvS, rdN);
+                                float3 pq = mul(UNITY_MATRIX_I_V, float4(vq, 1.0)).xyz;
+                                if (grouped)
+                                {
+                                    // 仲間の円筒の中の表面も「盛る対象」＝輪郭がつながって太る
+                                    float3 mc, maxis;
+                                    if (SCG_GroupSDAndAxis(pq, mc, maxis) > _ProjectRange) continue;
+                                    [branch] if (frontOnly)
+                                    {
+                                        if (!SCG_FrontSideOKAt(pq, mc, maxis)) continue;
+                                    }
+                                }
+                                else
+                                {
+                                    float3 lq = mul(unity_WorldToObject, float4(pq, 1.0)).xyz;
+                                    if (abs(lq.y) > limH) continue;
+                                    if (length(lq.xz) > limR) continue;
+                                    [branch] if (frontOnly)
+                                    {
+                                        if (!SCG_FrontSideTest(pq, boxW, boxAx, frontVc, frontTh)) continue;
+                                    }
+                                }
+
+                                zShell = min(zShell, zN - lift);
+                            }
+                        }
                     }
 
                     if (zShell < 1e5 && zShell < eyeZ)
@@ -1391,10 +1445,10 @@ Shader "mecaota/CocoonDecal"
                 float3 rayPerZ = i.worldDir / max(viewZ, 1e-5);
 
                 // 太さをそろえた繭（筒）。Pass 2 と同じ
-                float3 girA, girB;
+                float3 girA, girB, girEyeA, girEyeB;
                 float  girR;
                 float  zGirth = 1e6;
-                [branch] if (SC_GirthCapsule(girA, girB, girR)) zGirth = SC_GirthDepth(rayPerZ, girA, girB, girR);
+                [branch] if (SC_GirthCapsule(girA, girB, girR, girEyeA, girEyeB)) zGirth = SC_GirthDepth(rayPerZ, girA, girB, girR, girEyeA, girEyeB);
                 if (!hasDepth && zGirth > 1e5) discard;   // 投影先の表面も筒も無ければ描かない
 
                 // 円筒＋許容距離の中の表面のみ glue（床・天井ゾーンは除外）
@@ -1424,12 +1478,14 @@ Shader "mecaota/CocoonDecal"
 
                 // 円柱（代表は仲間の円筒の和）の外は描かない。床判定（深度 4 タップ）より安いので先に調べる
                 // （どれも discard するだけの条件なので、順番を入れ替えても結果は同じ）
-                float sdmM;
+                float  sdmM;
+                float3 ownerCM  = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
+                float3 ownerAxM = colY / max(sy, 1e-6);
                 if (SCG_Lead())
                 {
                     // Pass 2 と同じ「仲間の円筒の和」の中だけを巻く
                     if (any(abs(gl) > SCG_BoxHalf())) discard;
-                    sdmM = SCG_GroupSD(wp);
+                    sdmM = SCG_GroupSDAndAxis(wp, ownerCM, ownerAxM);
                     if (sdmM > _ProjectRange) discard;
                     sdmM -= _ProjectRange;
                 }
@@ -1439,8 +1495,12 @@ Shader "mecaota/CocoonDecal"
                     if (length(gl.xz) > limR) discard;
                     sdmM = max((length(gl.xz) - limR) * sxz, (abs(gl.y) - limH) * sy);
                 }
-                if (SC_IsHorizontalSurface(screenUV, rawDepth)) discard;   // 床・天井は描かない
-                if (!SC_WrapFacingOK(screenUV, rawDepth, wp)) discard;   // 入り込んだ別の部位は巻かない
+                // 印の上は本人の体なので、水平面も巻く
+                [branch] if (_GlueStencilRef < 0.5)
+                {
+                    if (SC_IsHorizontalSurface(screenUV, rawDepth)) discard;   // 床・天井は描かない
+                }
+                if (!SC_WrapFacingOKAt(screenUV, rawDepth, wp, ownerCM, ownerAxM)) discard;   // 入り込んだ別の部位は巻かない
                 float edge01M = SCG_Edge01(sdmM);
                 float3 wrapLocalM = SCG_WrapLocal(gl);
                 float3 shadeNM = SC_CylRadialNormal(wrapLocalM);
@@ -1547,12 +1607,12 @@ Shader "mecaota/CocoonDecal"
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
-                float3 girA, girB;
+                float3 girA, girB, girEyeA, girEyeB;
                 float  girR;
-                if (!SC_GirthCapsule(girA, girB, girR)) discard;
+                if (!SC_GirthCapsule(girA, girB, girR, girEyeA, girEyeB)) discard;
                 float3 camFwd  = -UNITY_MATRIX_V[2].xyz;
                 float3 rayPerZ = i.worldDir / max(dot(i.worldDir, camFwd), 1e-5);
-                float  zGirth  = SC_GirthDepth(rayPerZ, girA, girB, girR);
+                float  zGirth  = SC_GirthDepth(rayPerZ, girA, girB, girR, girEyeA, girEyeB);
                 if (zGirth > 1e5) discard;
 
                 // 筒より手前に物（柱・他の人・床）が見えていれば描かない
