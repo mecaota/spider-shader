@@ -4,15 +4,17 @@
 //  Udon が体の 17 か所を MaterialPropertyBlock で渡し、筒のメッシュを体の輪郭へ寄せる。
 //  糸の見た目は含まない。呼ぶ側のシェーダーが塗る。
 //
-//  s = 目の高さ(m) / 1.6。関節の float4 = (床からのローカル位置 / s, 半径)。
+//  s = 目の高さ(m) / 1.6。関節の float4 = (床からのローカル位置 / s, 半径)。半径は s で割った単位(標準の体格での寸法)。
 //  左右 L/R: F 足, K 膝, T 腿, H 指先, W 手首, E 肘, S 肩。ほかに _Pelvis, _Ribs, _Skull。
-//  _WrapHeight = 高さ / s。_Hem.xy = (裾の半径, 骨盤からの高さ)。0 で無効。
+//  _WrapHeight = 高さ / s。0 より大きい値が必須(0 だと頂点が NaN になる)。値を渡すまではレンダラーを無効にする。
+//  _Hem.xy = (裾の半径, 骨盤からの高さ)。半径と同じ単位。_Hem.x が .215 以下で無効、.265 で全部効く。
 //  メッシュは高さの中央が原点、スケール = s * (1.75, _WrapHeight, 1.75)。
+//  頂点をオブジェクト空間の値から作るので、呼ぶ側のシェーダーに "DisableBatching"="True" が必須。
 //  UNITY_SETUP_INSTANCE_ID の後で:
 //    float3 posOS, normalWS;
 //    TS_WrapVertex(v.vertex.y, v.vertex.xz, posOS, normalWS); // y は [-.5,.5]、xz は単位ベクトル
 //  裾だけ使う(_LF, _RF, _Pelvis, _Hem が要る):
-//    float cover = TS_ApplyHem(y, TS_HemProfile(), xz); // y と xz は関節と同じ空間
+//    float cover = TS_ApplyHem(y, TS_HemProfile(), xz); // y と xz は関節と同じ空間。xz は外へ押し出されて書き換わる
 // =============================================================================
 #ifndef SPIDER_COCOON_BODYWRAP_INCLUDED
 #define SPIDER_COCOON_BODYWRAP_INCLUDED
