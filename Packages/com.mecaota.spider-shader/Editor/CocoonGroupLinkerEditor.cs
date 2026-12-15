@@ -179,10 +179,9 @@ public class CocoonGroupLinkerEditor : Editor
         UnityEngine.Object core = field != null ? field.GetValue(follower) as UnityEngine.Object : null;
         if (core != null && IsTypeNamed(core.GetType(), RestraintCoreTypeName)) { return core; }
 
-        // 実行時の GetComponent → GetComponentInParent と同じ探し方。親は非アクティブを飛ばす
+        // 実行時の GetComponent → GetComponentInParent と同じ探し方。実行時はアクティブになってから探すので、編集時の active は見ない
         for (Transform t = follower.transform; t != null; t = t.parent)
         {
-            if (t != follower.transform && !t.gameObject.activeInHierarchy) { continue; }
             foreach (MonoBehaviour b in t.GetComponents<MonoBehaviour>())
             {
                 if (b != null && IsTypeNamed(b.GetType(), RestraintCoreTypeName)) { return b; }
