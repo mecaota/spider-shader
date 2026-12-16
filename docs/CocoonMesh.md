@@ -6,7 +6,7 @@
 
 ## ひとことで
 
-**通常の MeshRenderer の表面そのものに、オブジェクト空間座標で繭デカールと同じ粘液の帯と巻きアニメ（`_WindProgress`）を描く**軽量 1 パスのシェーダーです。深度テクスチャは使いません。
+**通常の MeshRenderer の表面そのものに、オブジェクト空間座標で繭デカールと同じ粘液の帯と巻きアニメ（`_WindProgress`）を描く**シェーダーです。深度テクスチャは使いません。筒の内壁と外側を、2 パスに分けて描きます。
 
 - `mecaota/Cocoon` はメッシュ UV で巻くため `_WindProgress` が効きませんが、`mecaota/CocoonMesh` は `CocoonDecal` と同じ円筒マッピング（オブジェクト空間座標）を使うため、同じ巻きアニメが動きます。
 - プロパティ名は `CocoonDecal` / `Cocoon` とそろえてあります。`CocoonDecal` のマテリアルの複製でシェーダーだけを切り替えると、質感・設定が引き継がれ、同じ AnimationClip（`_WindProgress` / `_ThreadThickness` / `_GooClarity` / `_GooOpacity` など）で駆動できます。
@@ -15,7 +15,7 @@
 
 ## クイックスタート
 
-1. Hierarchy で **3D Object > Cylinder** を置きます。上下のふた（上か下を向いた平らな面）は描きません。Capsule でも使えますが、両端の丸い部分では帯が極に向かって集まり、模様が乱れます。
+1. Hierarchy で **3D Object > Cylinder** を置きます。上下のふた（上か下を向いた平らな面）は描かず、開いた端から筒の内壁が見えます。Capsule でも使えますが、両端の丸い部分では帯が極に向かって集まり、模様が乱れます。
 2. `CocoonDecal` のマテリアルの複製、または新規マテリアルを作り、Shader を `mecaota/CocoonMesh` にします。
 3. メッシュに合わせて **軸スケール（`_AxisScale`）** を設定します。
    - **0.5**（既定値）: Unity 標準の Cylinder / Capsule（半高 1、半径 0.5）
@@ -48,10 +48,14 @@
 
 ## 描画について
 
-- 1 パス（`FORWARD`、`LightMode = ForwardBase`、`Queue = Transparent`、`RenderType = Transparent`、`Blend SrcAlpha OneMinusSrcAlpha`、`ZWrite Off`、`Cull Back`）。
+- 2 パス。どちらも `LightMode = ForwardBase`、`Queue = Transparent`、`RenderType = Transparent`、`Blend SrcAlpha OneMinusSrcAlpha`、`ZWrite Off` です。
+  - 1 パス目 `FORWARD_INNER`（`Cull Front`）: 筒の内壁。法線を内向きにして塗ります。
+  - 2 パス目 `FORWARD`（`Cull Back`）: 筒の外側。
+  - 内壁を先に描くので、`ZWrite Off` の半透明でも、内壁の上に外側が重なります。1 パスで `Cull Off` にすると、三角形の順で内壁が外側の上に乗ることがあるため、2 パスにしています。
+  - 負荷: 描画の呼び出しが 1 回から 2 回に増えます。画素の数は、内壁が見えている所の分だけ増えます。外から見て内壁が外側に隠れていても、半透明なので内壁の画素は描かれます。
 - オブジェクト空間座標を使うため `DisableBatching = True`・`IgnoreProjector = True` を指定しています（GPU Instancing 対応）。
 - ポイントライト・スポットライト・影の投影には非対応です（メインの Directional Light と環境光のみ）。
-- 上か下を向いた平らな面は描きません。頂点の法線ではなく、ピクセルごとに求めた面そのものの向き（オブジェクト空間）で決めます。標準 Cylinder のふたも、角を滑らかにして書き出した円筒のふたも、これに当たります。Capsule の丸い端は平らではないので、描きます。
+- 上か下を向いた平らな面は描きません。頂点の法線ではなく、ピクセルごとに求めた面そのものの向きで決めます。使う座標はメッシュのオブジェクト空間そのもので、`_AxisScale` には左右されません。標準 Cylinder のふたも、角を滑らかにして書き出した円筒のふたも、これに当たります。Capsule の丸い端は平らではないので、描きます。
 - GameObject を Static（Batching Static）にしないでください。静的バッチングされると頂点がワールド空間に焼き込まれ、オブジェクト空間を前提にした巻きの帯と、ふたの判定がずれます。
 
 ## 関連ファイル
