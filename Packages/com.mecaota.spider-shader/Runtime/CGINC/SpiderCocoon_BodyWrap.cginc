@@ -14,7 +14,8 @@
 //  立位から外れるにつれ全関節の支持平面による包みに移る。TS_WrapMapped の最後の出力は巻き座標。
 //  TS_BUNDLE 定義時は TS_WrapVertex の代わりに TS_BundleVertex を使う(uv.x は共通筒0、各筒1～4、連結5～7)。_TS_A0～3, _TS_B0～3 は筒ローカルの端点と半径(未使用は最初の組を複写)。
 //  TS_BUNDLE 定義時も、端点を渡すまではレンダラーを無効にする。
-//  崩れた姿勢の袋は、元のメッシュの範囲より横へ広がることがある。呼ぶ側でメッシュの Bounds を広げておく。
+//  崩れた姿勢の袋は、元のメッシュの範囲より横へ広がり、床の下や頭の上へもはみ出すことがある。呼ぶ側でメッシュの Bounds を広げておく。
+//  TS_BUNDLE の筒は、頂点が筒ローカルの端点の位置そのものになる。Bounds は端点が動く範囲を覆うようにする。
 //  UNITY_SETUP_INSTANCE_ID の後で:
 //    float3 posOS, normalWS;
 //    TS_WrapVertex(v.vertex.y, v.vertex.xz, posOS, normalWS); // y は [-.5,.5]、xz は単位ベクトル
@@ -259,7 +260,7 @@ void TS_BundleVertex(float height, float2 n, float part, out float3 posOS, out f
     {
         b = (a+b)*.5;
         a = (_TS_A0.xyz+_TS_B0.xyz)*.5;
-        r *= .19+.49*pow(abs(2*t-1),4);
+        r = lerp(_TS_A0.w,r,t)*(.19+.49*pow(abs(2*t-1),4));
     }
     float3 axis = b-a;
     if (dot(axis,axis)<1e-8) { fade = 0; return; }
