@@ -116,7 +116,6 @@ Shader "mecaota/CocoonMesh"
             struct appdata_cm
             {
                 float4 vertex : POSITION;
-                float3 normal : NORMAL;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -125,7 +124,6 @@ Shader "mecaota/CocoonMesh"
                 float4 pos      : SV_POSITION;
                 float3 localPos : TEXCOORD0;
                 float3 worldPos : TEXCOORD1;
-                float  cap      : TEXCOORD2;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -142,7 +140,6 @@ Shader "mecaota/CocoonMesh"
                 // デカールの箱ローカル規約（y ∈ [-0.5, 0.5], 半径 0.5）へ合わせる
                 o.localPos = v.vertex.xyz * float3(1.0, _AxisScale, 1.0);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
-                o.cap      = abs(v.normal.y);
                 return o;
             }
 
@@ -150,8 +147,10 @@ Shader "mecaota/CocoonMesh"
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
-                // 円筒マッピングでは上下を向いた平らなふたに帯を描けないので、描かない
-                if (i.cap > 0.99) discard;
+                // 円筒マッピングでは上下を向いた平らなふたに帯を描けないので、描かない。
+                // 頂点の法線ではなく面の向きで決める(丸い端に穴を開けず、角を滑らかにしたメッシュのふたも消す)
+                float3 faceN = normalize(cross(ddy(i.localPos), ddx(i.localPos)));
+                if (abs(faceN.y) > 0.9999) discard;
 
                 float  axisScale = max(_AxisScale, 1e-4);
                 float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);

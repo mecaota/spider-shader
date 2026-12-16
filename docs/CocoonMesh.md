@@ -51,7 +51,8 @@
 - 1 パス（`FORWARD`、`LightMode = ForwardBase`、`Queue = Transparent`、`RenderType = Transparent`、`Blend SrcAlpha OneMinusSrcAlpha`、`ZWrite Off`、`Cull Back`）。
 - オブジェクト空間座標を使うため `DisableBatching = True`・`IgnoreProjector = True` を指定しています（GPU Instancing 対応）。
 - ポイントライト・スポットライト・影の投影には非対応です（メインの Directional Light と環境光のみ）。
-- 上か下を向いた平らな面（法線のオブジェクト空間の Y の絶対値が 0.99 を超える面）は描きません。標準 Cylinder のふたがこれに当たります。
+- 上か下を向いた平らな面は描きません。頂点の法線ではなく、ピクセルごとに求めた面そのものの向き（オブジェクト空間）で決めます。標準 Cylinder のふたも、角を滑らかにして書き出した円筒のふたも、これに当たります。Capsule の丸い端は平らではないので、描きます。
+- GameObject を Static（Batching Static）にしないでください。静的バッチングされると頂点がワールド空間に焼き込まれ、オブジェクト空間を前提にした巻きの帯と、ふたの判定がずれます。
 
 ## 関連ファイル
 
