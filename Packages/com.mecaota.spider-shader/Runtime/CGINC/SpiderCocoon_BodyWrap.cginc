@@ -13,6 +13,8 @@
 //  include 前に TS_NORMAL_FORWARD を定義すると、法線は中央差分(5点)から片側差分(3点)に切り替わる。
 //  立位から外れるにつれ全関節の支持平面による包みに移る。TS_WrapMapped の最後の出力は巻き座標。
 //  TS_BUNDLE 定義時は TS_WrapVertex の代わりに TS_BundleVertex を使う(uv.x は共通筒0、各筒1～4、連結5～7)。_TS_A0～3, _TS_B0～3 は筒ローカルの端点と半径(未使用は最初の組を複写)。
+//  TS_BUNDLE 定義時も、端点を渡すまではレンダラーを無効にする。
+//  崩れた姿勢の袋は、元のメッシュの範囲より横へ広がることがある。呼ぶ側でメッシュの Bounds を広げておく。
 //  UNITY_SETUP_INSTANCE_ID の後で:
 //    float3 posOS, normalWS;
 //    TS_WrapVertex(v.vertex.y, v.vertex.xz, posOS, normalWS); // y は [-.5,.5]、xz は単位ベクトル
@@ -218,7 +220,7 @@ void TS_HullVertex(TS_Hull h, float t, float2 n, float3 size, out float3 posOS, 
     float3 around = TS_HullPoint(h,t,normalize(n+stepN))-TS_HullPoint(h,t,normalize(n-stepN));
     float3 up = TS_HullPoint(h,t+.005,n)-TS_HullPoint(h,t-.005,n);
 #endif
-    float3 normal = cross(up,around);
+    float3 normal = cross(up,around) + float3(n.x,0,n.y)*1e-7;
 #ifndef TS_BUNDLE
     if (t<=0 || t>=1) normal = float3(0,t-.5,0);
 #endif
@@ -252,7 +254,7 @@ void TS_BundleVertex(float height, float2 n, float part, out float3 posOS, out f
     }
     float3 a = i==1 ? _TS_A0.xyz : i==2 ? _TS_A1.xyz : i==3 ? _TS_A2.xyz : _TS_A3.xyz;
     float3 b = i==1 ? _TS_B0.xyz : i==2 ? _TS_B1.xyz : i==3 ? _TS_B2.xyz : _TS_B3.xyz;
-    float r = _TS_A0.w;
+    float r = i==1 ? _TS_A0.w : i==2 ? _TS_A1.w : i==3 ? _TS_A2.w : _TS_A3.w;
     if (cord)
     {
         b = (a+b)*.5;
@@ -347,7 +349,7 @@ void TS_WrapMapped(float height, float2 direction, out float3 posOS, out float3 
     [branch] if (upright>0) TS_Standing(height,direction,p,a);
     [branch] if (upright<1) TS_FreePose(height,direction,q,b);
     posOS = lerp(q,p,upright);
-    normalWS = lerp(b,a,upright);
+    normalWS = normalize(lerp(b,a,upright));
     wrap = lerp(float3(direction.x*.17,height,direction.y*.17),p,upright);
 }
 
