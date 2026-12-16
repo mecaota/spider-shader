@@ -13,6 +13,7 @@
 | `mecaota/SpiderSilk` | 蜘蛛糸（Trail / Particle Trails / LineRenderer） | [蜘蛛糸](https://github.com/mecaota/spider-shader/blob/main/docs/SpiderSilk.md) |
 | `mecaota/SpiderWeb` | 蜘蛛の巣（平面・球・扇形・曲面） | [蜘蛛の巣](https://github.com/mecaota/spider-shader/blob/main/docs/SpiderWeb.md) |
 | `mecaota/Cocoon` | 円柱の繭（中に入ると内壁に包まれる） | [繭](https://github.com/mecaota/spider-shader/blob/main/docs/Cocoon.md) |
+| `mecaota/CocoonMesh` | ふつうのメッシュの表面に、繭デカールと同じ巻きの帯を描く（`_WindProgress` で巻きが進む） | [繭メッシュ](https://github.com/mecaota/spider-shader/blob/main/docs/CocoonMesh.md) |
 | `mecaota/CocoonDecal` | 体の表面に張り付く繭（PC 専用・影付きライト必須） | [繭デカール](https://github.com/mecaota/spider-shader/blob/main/docs/CocoonDecal.md) |
 | `mecaota/SpiderWebDrape` | 体にかぶさる粘液のシート（PC 専用・焼き込みが必要） | [蜘蛛の巣ドレープ](https://github.com/mecaota/spider-shader/blob/main/docs/SpiderWebDrape.md) |
 | `mecaota/SpiderSilkNet` | 不規則な網（籠目の籠・張り巣の板。絵柄の画像とメッシュは `Runtime/SilkNet`） | [糸の網](https://github.com/mecaota/spider-shader/blob/main/docs/SpiderSilkNet.md) |
