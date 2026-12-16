@@ -10,7 +10,7 @@
 //  _Hem.xy = (裾の半径, 骨盤からの高さ)。半径と同じ単位。_Hem.x が .215 以下で無効、.265 で全部効く。
 //  メッシュは高さの中央が原点、スケール = s * (1.75, _WrapHeight, 1.75)。
 //  頂点をオブジェクト空間の値から作るので、呼ぶ側のシェーダーに "DisableBatching"="True" が必須。
-//  include 前に TS_NORMAL_FORWARD を定義すると、法線は中央差分（5点）から片側差分（3点）に切り替わる。
+//  include 前に TS_NORMAL_FORWARD を定義すると、法線は中央差分(5点)から片側差分(3点)に切り替わる。
 //  UNITY_SETUP_INSTANCE_ID の後で:
 //    float3 posOS, normalWS;
 //    TS_WrapVertex(v.vertex.y, v.vertex.xz, posOS, normalWS); // y は [-.5,.5]、xz は単位ベクトル
