@@ -10,6 +10,7 @@
 //  _Hem.xy = (裾の半径, 骨盤からの高さ)。半径と同じ単位。_Hem.x が .215 以下で無効、.265 で全部効く。
 //  メッシュは高さの中央が原点、スケール = s * (1.75, _WrapHeight, 1.75)。
 //  頂点をオブジェクト空間の値から作るので、呼ぶ側のシェーダーに "DisableBatching"="True" が必須。
+//  include 前に TS_NORMAL_FORWARD を定義すると、法線は中央差分(5点)から片側差分(3点)に切り替わる。
 //  UNITY_SETUP_INSTANCE_ID の後で:
 //    float3 posOS, normalWS;
 //    TS_WrapVertex(v.vertex.y, v.vertex.xz, posOS, normalWS); // y は [-.5,.5]、xz は単位ベクトル
@@ -123,8 +124,13 @@ void TS_WrapVertex(float height, float2 direction, out float3 posOS, out float3 
     float2 skirt = TS_HemProfile();
     float3 p = TS_Shell(y,n,skirt);
     float2 stepN = float2(-n.y,n.x)*.046;
+#ifdef TS_NORMAL_FORWARD
+    float3 around = TS_Shell(y,normalize(n+stepN),skirt)-p;
+    float3 up = TS_Shell(y+.018,n,skirt)-p;
+#else
     float3 around = TS_Shell(y,normalize(n+stepN),skirt)-TS_Shell(y,normalize(n-stepN),skirt);
     float3 up = TS_Shell(y+.018,n,skirt)-TS_Shell(y-.018,n,skirt);
+#endif
     float3 size = float3(1.75,_WrapHeight,1.75);
     normalWS = UnityObjectToWorldNormal(cross(up,around)*size + float3(n.x,0,n.y)*1e-7);
     posOS = p/size - float3(0,.5,0);
