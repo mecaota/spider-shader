@@ -49,13 +49,14 @@
 ## 描画について
 
 - 2 パス。どちらも `LightMode = ForwardBase`、`Queue = Transparent`、`RenderType = Transparent`、`Blend SrcAlpha OneMinusSrcAlpha`、`ZWrite Off` です。
-  - 1 パス目 `FORWARD_INNER`（`Cull Front`）: 筒の内壁。法線を内向きにして塗ります。
+  - 1 パス目 `FORWARD_INNER`（`Cull Front`）: 筒の内壁。陰影は内向きの法線で付け、帯の縁の盛り上がりとツヤの向きは外側とそろえます。層は内側から見た順（最初に巻いた層が手前）に重ねます（`SC_ShadeCocoonInnerAtEx`）。
   - 2 パス目 `FORWARD`（`Cull Back`）: 筒の外側。
   - 内壁を先に描くので、`ZWrite Off` の半透明でも、内壁の上に外側が重なります。1 パスで `Cull Off` にすると、三角形の順で内壁が外側の上に乗ることがあるため、2 パスにしています。
   - 負荷: 描画の呼び出しが 1 回から 2 回に増えます。画素の数は、内壁が見えている所の分だけ増えます。外から見て内壁が外側に隠れていても、半透明なので内壁の画素は描かれます。
 - オブジェクト空間座標を使うため `DisableBatching = True`・`IgnoreProjector = True` を指定しています（GPU Instancing 対応）。
 - ポイントライト・スポットライト・影の投影には非対応です（メインの Directional Light と環境光のみ）。
 - 上か下を向いた平らな面は描きません。頂点の法線ではなく、ピクセルごとに求めた面そのものの向きで決めます。使う座標はメッシュのオブジェクト空間そのもので、`_AxisScale` には左右されません。標準 Cylinder のふたも、角を滑らかにして書き出した円筒のふたも、これに当たります。Capsule の丸い端は平らではないので、描きます。
+- カメラが筒の中に入ると、内壁が周り全体に描かれ、視界が帯で覆われます。頭を包む繭に使うと、捕まった本人の視界が帯でふさがれます。
 - GameObject を Static（Batching Static）にしないでください。静的バッチングされると頂点がワールド空間に焼き込まれ、オブジェクト空間を前提にした巻きの帯と、ふたの判定がずれます。
 
 ## 関連ファイル

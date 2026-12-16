@@ -98,9 +98,10 @@ float SCG_HalfWidth(float idxMod, float seed, float fuzzCoord,
 //     不透明度は層を重ねるほど増える（下がらない）ので、「最後に stopAlpha 以上か」の判定は省いても変わらない。
 //     そのとき返す色は途中までの合成なので、色を使うパスでは必ず false（下の従来版がそう呼ぶ）。
 //     false を定数で渡すと、コンパイラがこの判定ごと消す＝従来とまったく同じ処理になる。
-fixed4 SC_CompositeGooUnclippedStop(float2 uv, float3 N, float3 T, float3 B, float3 worldPos,
+//   reverseLayers: true で層を逆の順に重ねる（最初の層がいちばん手前）。筒の内壁を内側から見るとき用
+fixed4 SC_CompositeGooUnclippedStopEx(float2 uv, float3 N, float3 T, float3 B, float3 worldPos,
                        float2 aaUV, bool snapCx, bool foldFuzz, bool flatColor, float edge01,
-                       bool earlyStop, float stopAlpha)
+                       bool earlyStop, float stopAlpha, bool reverseLayers)
 {
     float3 L = STG_GooLightDir();
     float3 V = normalize(_WorldSpaceCameraPos - worldPos);
@@ -122,7 +123,7 @@ fixed4 SC_CompositeGooUnclippedStop(float2 uv, float3 N, float3 T, float3 B, flo
     //      比例させ、糸の先端が回る速さを層によらずそろえる。膜は進み具合とともに育つ ----
     float windP   = saturate(_WindProgress);
     bool  winding = snapCx && _WindEnable > 0.5 && windP < 0.9999;
-    float windTurns = 0.0, turnsBefore = 0.0;
+    float windTurns = 0.0, turnsBefore = 0.0, turnsAfter = 0.0;
     if (winding)
     {
         [loop]
@@ -142,9 +143,10 @@ fixed4 SC_CompositeGooUnclippedStop(float2 uv, float3 N, float3 T, float3 B, flo
     for (int li = 0; li < SC_MAX_LAYERS; ++li)
     {
         if (li >= Lc) break;
+        int lr = reverseLayers ? (Lc - 1 - li) : li;            // 合成の順と層の番号を分ける
 
         // ---- 層の並び（SC_CompositeLayers と同じ線対称オフセット） ----
-        uint   uli      = (uint)li;
+        uint   uli      = (uint)lr;
         float  grp      = (float)((uli + 1u) >> 1);            // 0,1,1,2,2,...
         float  side     = ((uli & 1u) == 1u) ? 1.0 : -1.0;     // 奇数=+ 偶数=-
         float  lf       = side * grp;
@@ -152,9 +154,9 @@ fixed4 SC_CompositeGooUnclippedStop(float2 uv, float3 N, float3 T, float3 B, flo
         float  cxRaw    = tan(radians(clamp(angle, -89.0, 89.0)));
         float  cx       = snapCx ? round(cxRaw * cy) : cxRaw;
         float2 off      = float2(_LayerPosStepX, _LayerPosStepY) * lf;
-        float  seed     = (float)li * 19.0 + 3.0;
+        float  seed     = (float)lr * 19.0 + 3.0;
         float  denom    = max((float)(Lc - 1), 1.0);
-        float  thickMul = 1.0 - _LayerThicknessFalloff * ((float)li / denom);
+        float  thickMul = 1.0 - _LayerThicknessFalloff * ((float)lr / denom);
 
         float fuzzX = uv.x + off.x;
         if (foldFuzz) fuzzX = abs(frac(fuzzX) - 0.5) * 2.0;
@@ -186,8 +188,18 @@ fixed4 SC_CompositeGooUnclippedStop(float2 uv, float3 N, float3 T, float3 B, flo
         if (winding)
         {
             float turnsL = cy / max(abs(cx), 1.0);
-            float w0 = turnsBefore / max(windTurns, 1e-4);
-            turnsBefore += turnsL;
+            float w0;
+            if (reverseLayers)
+            {
+                // 逆順では、後ろの層から数えた残りで、この層より前の周回数を求める
+                turnsAfter += turnsL;
+                w0 = (windTurns - turnsAfter) / max(windTurns, 1e-4);
+            }
+            else
+            {
+                w0 = turnsBefore / max(windTurns, 1e-4);
+                turnsBefore += turnsL;
+            }
             float pl  = saturate((windP - w0) * windTurns / turnsL);    // この層の進み具合
             float tip = 0.35 / turnsL;                                  // 先端の細りの長さ（層内 0..1 単位）
             bool  back = (uli & 1u) == 1u;
@@ -257,6 +269,14 @@ fixed4 SC_CompositeGooUnclippedStop(float2 uv, float3 N, float3 T, float3 B, flo
     return fixed4(accRGB / max(accA, 1e-4), accA);
 }
 
+fixed4 SC_CompositeGooUnclippedStop(float2 uv, float3 N, float3 T, float3 B, float3 worldPos,
+                       float2 aaUV, bool snapCx, bool foldFuzz, bool flatColor, float edge01,
+                       bool earlyStop, float stopAlpha)
+{
+    return SC_CompositeGooUnclippedStopEx(uv, N, T, B, worldPos, aaUV, snapCx, foldFuzz, flatColor, edge01,
+                                          earlyStop, stopAlpha, false);
+}
+
 // 従来どおり全層を合成する版（色を使うパスはこちら）
 fixed4 SC_CompositeGooUnclipped(float2 uv, float3 N, float3 T, float3 B, float3 worldPos,
                        float2 aaUV, bool snapCx, bool foldFuzz, bool flatColor, float edge01)
@@ -304,8 +324,11 @@ float3 SC_CylRadialNormal(float3 lp)
 // （SC_CompositeGoo 参照）。糸の隙間なら discard（SC_CompositeGoo 内）。
 // 従来の繭の帯（_SurfaceStyle = 0）。中身は以前の SC_ShadeCocoonAtExUnclipped そのまま
 // （earlyStop / stopAlpha は SC_CompositeGooUnclippedStop を参照。色を使うパスは false）
-fixed4 SC_ShadeCocoonBandsAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N,
-                          float3 colX, float3 colY, float edge01, bool earlyStop, float stopAlpha)
+// tangentN は帯の向き T を求める法線。ふつうは N と同じ。筒の内壁では N を内向きにし、
+// tangentN に外向きの法線を渡す（T が裏返ると、斜めの帯の縁の盛り上がりとツヤが左右逆になるため）
+fixed4 SC_ShadeCocoonBandsCore(float3 localPos, float3 worldPos, float3 N, float3 tangentN,
+                          float3 colX, float3 colY, float edge01, bool earlyStop, float stopAlpha,
+                          bool reverseLayers)
 {
     float ang = atan2(localPos.z, localPos.x);
     // 横リング: uv.x=円周(糸が走る方向), uv.y=軸(巻き数 cy が並ぶ方向)
@@ -316,7 +339,7 @@ fixed4 SC_ShadeCocoonBandsAtExUnclippedStop(float3 localPos, float3 worldPos, fl
     // 反転すると法線が常にカメラを向き、陰影がカメラ追従になって
     // 正対時に白飛びする（ライト方向ベースの自然な陰影にならない）。
     // 裏向き法線でのリム暴走は SC_RimLight 側の abs で防いでいる。
-    float3 nt = cross(axisDir, N);
+    float3 nt = cross(axisDir, tangentN);
     float3 T = (length(nt) > 1e-5) ? normalize(nt) : normalize(colX); // uv.x=円周方向
     float3 B = axisDir;                                               // uv.y=軸方向
 
@@ -327,8 +350,26 @@ fixed4 SC_ShadeCocoonBandsAtExUnclippedStop(float3 localPos, float3 worldPos, fl
 
     // 円筒マッピング版: uv.x=円周（ラップ）のため角度は整数スナップ（snapCx=true）、
     // 糸に沿った座標は折返しあり、通常ライティング。
-    return SC_CompositeGooUnclippedStop(uv, N, T, B, worldPos, aaUV, true, true, false, edge01,
-                                        earlyStop, stopAlpha);
+    return SC_CompositeGooUnclippedStopEx(uv, N, T, B, worldPos, aaUV, true, true, false, edge01,
+                                          earlyStop, stopAlpha, reverseLayers);
+}
+
+fixed4 SC_ShadeCocoonBandsAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N,
+                          float3 colX, float3 colY, float edge01, bool earlyStop, float stopAlpha)
+{
+    return SC_ShadeCocoonBandsCore(localPos, worldPos, N, N, colX, colY, edge01, earlyStop, stopAlpha, false);
+}
+
+// 筒の内壁を内側から見たときの帯。outerN は外向きの径方向の法線。
+// 陰影は内向きの法線で、帯の向きは外側と同じにし、層は逆の順に重ねる（最初に巻いた層が手前）。
+// 繭の帯（_SurfaceStyle = 0）だけ。糸の隙間なら discard
+fixed4 SC_ShadeCocoonInnerAtEx(float3 localPos, float3 worldPos, float3 outerN,
+                          float3 colX, float3 colY, float edge01)
+{
+    fixed4 c = SC_ShadeCocoonBandsCore(localPos, worldPos, -outerN, outerN, colX, colY, edge01,
+                                       false, 2.0, true);
+    if (c.a <= 0.001) discard;
+    return c;
 }
 
 fixed4 SC_ShadeCocoonBandsAtExUnclipped(float3 localPos, float3 worldPos, float3 N,

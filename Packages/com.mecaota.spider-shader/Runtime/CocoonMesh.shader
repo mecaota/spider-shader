@@ -131,7 +131,7 @@ Shader "mecaota/CocoonMesh"
                 return o;
             }
 
-            // inner = 1 で筒の内壁(裏面)を描く。法線を内向きにする
+            // inner = 1 で筒の内壁(裏面)を描く。陰影は内向きの法線、帯の向きは外側と同じ、層は逆の順
             fixed4 ShadeCocoonMesh(v2f_cm i, float inner)
             {
                 UNITY_SETUP_INSTANCE_ID(i);
@@ -149,7 +149,7 @@ Shader "mecaota/CocoonMesh"
                 float3 colZ = float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22);
 
                 float3 N = SC_CylRadialNormalEx(i.localPos, colX, colY, colZ);
-                N = inner > 0.5 ? -N : N;
+                if (inner > 0.5) return SC_ShadeCocoonInnerAtEx(i.localPos, i.worldPos, N, colX, colY, 1.0);
                 return SC_ShadeCocoonAtEx(i.localPos, i.worldPos, N, colX, colY, 1.0);
             }
 
