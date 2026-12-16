@@ -9,13 +9,14 @@
 **通常の MeshRenderer の表面そのものに、オブジェクト空間座標で繭デカールと同じ粘液の帯と巻きアニメ（`_WindProgress`）を描く**軽量 1 パスのシェーダーです。深度テクスチャは使いません。
 
 - `mecaota/Cocoon` はメッシュ UV で巻くため `_WindProgress` が効きませんが、`mecaota/CocoonMesh` は `CocoonDecal` と同じ円筒マッピング（オブジェクト空間座標）を使うため、同じ巻きアニメが動きます。
-- プロパティ名は `CocoonDecal` / `Cocoon` とそろえてあります。`SilkCocoon.mat` や `SilkWrap.mat` の複製でシェーダーだけを切り替えても質感・設定が引き継がれ、同じ AnimationClip（`_WindProgress` / `_ThreadThickness` / `_GooClarity` / `_GooOpacity` など）で駆動できます。
+- プロパティ名は `CocoonDecal` / `Cocoon` とそろえてあります。`CocoonDecal` のマテリアルの複製でシェーダーだけを切り替えると、質感・設定が引き継がれ、同じ AnimationClip（`_WindProgress` / `_ThreadThickness` / `_GooClarity` / `_GooOpacity` など）で駆動できます。
+- `Cocoon` のマテリアルから切り替えたときは、糸の向きの値の意味が変わります。`Cocoon` は UV の X を軸、Y を円周として巻くのに対し、本シェーダーは X を円周、Y を軸として巻くためです。たとえば `_FiberAngle` が 0 のとき、`Cocoon` では軸に平行な縦の糸、本シェーダーでは横の輪になります。`_WindingCount` も、`Cocoon` では円周方向の本数、本シェーダーでは軸方向の本数です。
 - 対応環境: Unity Built-in Render Pipeline（深度テクスチャ不要）。
 
 ## クイックスタート
 
-1. Hierarchy で **3D Object > Cylinder**（または Capsule）を置きます。
-2. `SilkCocoon.mat` / `SilkWrap.mat` の複製、または新規マテリアルを作り、Shader を `mecaota/CocoonMesh` にします。
+1. Hierarchy で **3D Object > Cylinder** を置きます。上下のふた（上か下を向いた平らな面）は描きません。Capsule でも使えますが、両端の丸い部分では帯が極に向かって集まり、模様が乱れます。
+2. `CocoonDecal` のマテリアルの複製、または新規マテリアルを作り、Shader を `mecaota/CocoonMesh` にします。
 3. メッシュに合わせて **軸スケール（`_AxisScale`）** を設定します。
    - **0.5**（既定値）: Unity 標準の Cylinder / Capsule（半高 1、半径 0.5）
    - **1.0**: 単位箱（`y ∈ [-0.5, 0.5]`、半径 0.5）に収まるメッシュ
@@ -23,7 +24,7 @@
 
 ## 固有・主な項目
 
-糸のデザイン・巻きのレイアウト・レイヤー・粘液の質感（色・陰影・光沢・トゥーン・リム）は [繭（Cocoon）](Cocoon.md) および [繭デカール（CocoonDecal）](CocoonDecal.md) と同じ名前・意味です（レイヤー位置ステップは円筒マッピングのため `X = 円周`、`Y = 軸`）。
+糸のデザイン・巻きのレイアウト・レイヤー・粘液の質感（色・陰影・光沢・トゥーン・リム）は [繭（Cocoon）](Cocoon.md) および [繭デカール（CocoonDecal）](CocoonDecal.md) と同じ名前・意味です（円筒マッピングのため、`_LayerPosStepX/Y` は `X = 円周`、`Y = 軸`。`Cocoon` との違いは「ひとことで」を参照）。インスペクタでは、軸スケールは「メッシュの軸」にあります。
 
 | 表示名 | 内部名 | 既定値 | 説明 |
 |---|---|---|---|
@@ -50,6 +51,7 @@
 - 1 パス（`FORWARD`、`LightMode = ForwardBase`、`Queue = Transparent`、`RenderType = Transparent`、`Blend SrcAlpha OneMinusSrcAlpha`、`ZWrite Off`、`Cull Back`）。
 - オブジェクト空間座標を使うため `DisableBatching = True`・`IgnoreProjector = True` を指定しています（GPU Instancing 対応）。
 - ポイントライト・スポットライト・影の投影には非対応です（メインの Directional Light と環境光のみ）。
+- 上か下を向いた平らな面（法線のオブジェクト空間の Y の絶対値が 0.99 を超える面）は描きません。標準 Cylinder のふたがこれに当たります。
 
 ## 関連ファイル
 

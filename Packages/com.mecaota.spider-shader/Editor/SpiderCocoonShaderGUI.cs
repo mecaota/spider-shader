@@ -108,6 +108,8 @@ public class SpiderCocoonShaderGUI : ShaderGUI
             Props = new[]{ "_EvenGirth", "_EvenGirthEndsAt" } },
         new Category{ Title = "巻きの端のほつれ", Common = false, Require = "_GooEdgeFray",
             Props = new[]{ "_GooEdgeFray" } },
+        new Category{ Title = "メッシュの軸", Common = false, Require = "_AxisScale",
+            Props = new[]{ "_AxisScale" } },
         // 糸が巻かれて繭になっていくアニメ（通常は Udon が MPB で進み具合を渡す）
         new Category{ Title = "巻きアニメ", Common = false, Require = "_WindEnable",
             Props = new[]{ "_WindEnable", "_WindProgress" } },
