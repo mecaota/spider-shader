@@ -324,8 +324,11 @@ float3 SC_CylRadialNormal(float3 lp)
 // （SC_CompositeGoo 参照）。糸の隙間なら discard（SC_CompositeGoo 内）。
 // 従来の繭の帯（_SurfaceStyle = 0）。中身は以前の SC_ShadeCocoonAtExUnclipped そのまま
 // （earlyStop / stopAlpha は SC_CompositeGooUnclippedStop を参照。色を使うパスは false）
-// tangentN は帯の向き T を求める法線。ふつうは N と同じ。筒の内壁では N を内向きにし、
-// tangentN に外向きの法線を渡す（T が裏返ると、斜めの帯の縁の盛り上がりとツヤが左右逆になるため）
+// tangentN は帯の向き T を求める法線。ふつうは N と同じ。
+// 注意: 外向きの N から求めた T は、円周の座標 uv.x が増える向きと逆を向く（もとからの作り）。
+// そのため斜めの帯では、縁の盛り上がりとツヤの向きが幾何として正しい向きからずれる。
+// 筒の内壁は N を内向きにし、tangentN に外向きの法線を渡して、外側と同じ見た目にそろえている
+// （内向きの N から T を求めると幾何としては正しい向きになるが、外側と見た目が食い違う）
 fixed4 SC_ShadeCocoonBandsCore(float3 localPos, float3 worldPos, float3 N, float3 tangentN,
                           float3 colX, float3 colY, float edge01, bool earlyStop, float stopAlpha,
                           bool reverseLayers)
@@ -361,7 +364,8 @@ fixed4 SC_ShadeCocoonBandsAtExUnclippedStop(float3 localPos, float3 worldPos, fl
 }
 
 // 筒の内壁を内側から見たときの帯。outerN は外向きの径方向の法線。
-// 陰影は内向きの法線で、帯の向きは外側と同じにし、層は逆の順に重ねる（最初に巻いた層が手前）。
+// 陰影は内向きの法線で、帯の向きは外側の見た目にそろえ（SC_ShadeCocoonBandsCore の注意を参照）、
+// 層は逆の順に重ねる（最初に巻いた層が手前）。
 // 繭の帯（_SurfaceStyle = 0）だけ。糸の隙間なら discard
 fixed4 SC_ShadeCocoonInnerAtEx(float3 localPos, float3 worldPos, float3 outerN,
                           float3 colX, float3 colY, float edge01)

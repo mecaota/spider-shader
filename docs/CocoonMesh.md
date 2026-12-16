@@ -49,7 +49,7 @@
 ## 描画について
 
 - 2 パス。どちらも `LightMode = ForwardBase`、`Queue = Transparent`、`RenderType = Transparent`、`Blend SrcAlpha OneMinusSrcAlpha`、`ZWrite Off` です。
-  - 1 パス目 `FORWARD_INNER`（`Cull Front`）: 筒の内壁。陰影は内向きの法線で付け、帯の縁の盛り上がりとツヤの向きは外側とそろえます。層は内側から見た順（最初に巻いた層が手前）に重ねます（`SC_ShadeCocoonInnerAtEx`）。
+  - 1 パス目 `FORWARD_INNER`（`Cull Front`）: 筒の内壁。陰影は内向きの法線で付けます。帯の縁の盛り上がりとツヤの向きは、外側の見た目にそろえます。外側の帯の向き（T）は、もとから円周の座標が増える向きと逆を向いているので、斜めの帯では内壁も外側と同じだけ幾何としての向きからずれます。層は内側から見た順（最初に巻いた層が手前）に重ねます（`SC_ShadeCocoonInnerAtEx`）。
   - 2 パス目 `FORWARD`（`Cull Back`）: 筒の外側。
   - 内壁を先に描くので、`ZWrite Off` の半透明でも、内壁の上に外側が重なります。1 パスで `Cull Off` にすると、三角形の順で内壁が外側の上に乗ることがあるため、2 パスにしています。
   - 負荷: 描画の呼び出しが 1 回から 2 回に増えます。画素の数は、内壁が見えている所の分だけ増えます。外から見て内壁が外側に隠れていても、半透明なので内壁の画素は描かれます。
@@ -64,6 +64,6 @@
 | ファイル | 内容 |
 |---|---|
 | `Runtime/CocoonMesh.shader` | シェーダー本体 |
-| `Runtime/CGINC/SpiderCocoon_Goo.cginc` | 粘液の帯・円筒マッピング・巻きアニメ（`SC_CylRadialNormalEx` / `SC_ShadeCocoonAtEx`） |
+| `Runtime/CGINC/SpiderCocoon_Goo.cginc` | 粘液の帯・円筒マッピング・巻きアニメ（`SC_CylRadialNormalEx` / `SC_ShadeCocoonAtEx`）。内壁用の `SC_ShadeCocoonInnerAtEx` |
 | `Runtime/CGINC/SpiderCocoon_Common.cginc` / `_Noise` / `_Thread` / `_Lighting` / `_Compose` | 共通 uniform・ノイズ・糸・ライティング |
 | `Runtime/CGINC/SpiderGoo_Shading.cginc` / `SpiderSilk_Look.cginc` | 粘液の塗り・質感 uniform |
