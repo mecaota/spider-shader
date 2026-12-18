@@ -139,16 +139,14 @@ float3 STG_GooBaseColor(STG_GooSurface s, float3 N, float3 L)
 // 解析的に求めた AA 幅をこちらへ渡す。
 //   wet        : 濡れ具合 0..1（ツヤと透けの効き）。巣の縦糸（乾いた糸）と横糸（粘液）の
 //                ように、1 つの距離場の中で場所ごとに濡れ具合が違うときに渡す
-fixed4 STG_GooFinishAAWet(float3 col, float extraAlpha, STG_GooSurface s, float d,
-                          float3 N, float3 V, float3 L, float glossNoise, float detail,
-                          float aaD, float aaQ, float wet)
+//   alphaOnly  : true のときは不透明度だけを求め、リムライトや RGB 補間を省く（深度パス用）
+fixed4 STG_GooFinishAAWetEx(float3 col, float extraAlpha, STG_GooSurface s, float d,
+                            float3 N, float3 V, float3 L, float glossNoise, float detail,
+                            float aaD, float aaQ, float wet, bool alphaOnly)
 {
     wet = saturate(wet);
 
-    // ---- リム（濡れた縁のツヤ。共通リム設定を断面法線で評価）----
-    col += SC_RimLight(s.Nt, V);
-
-    // ---- ハイライトの筋 ----
+    // ---- ハイライトの筋（ツヤは不透明度にも効くため alphaOnly でも算出） ----
     // 丸い断面で反射が最も強い位置 = ハーフベクトル H を断面に投影した位置。
     // 物理的な位置に _GooGlossOffset で光源側への寄せを足し、アニメ風の
     // くっきりした帯（smoothstep の段）として描く。
@@ -165,12 +163,18 @@ fixed4 STG_GooFinishAAWet(float3 col, float extraAlpha, STG_GooSurface s, float 
     float  gloss = 1.0 - smoothstep(gw - aaq, gw + aaq, abs(s.q - peak));
     gloss *= smoothstep(_GooGlossBreak - 0.1, _GooGlossBreak + 0.1, glossNoise * 1.1);
     gloss *= _GooGloss * _GooGlossColor.a * detail * wet;
-    col = lerp(col, _GooGlossColor.rgb, saturate(gloss));
 
-    // ---- 輪郭線 ----
+    // ---- 輪郭線（不透明度にも効くため alphaOnly でも算出） ----
     float ol = smoothstep(1.0 - _GooOutline - aaq, 1.0 - _GooOutline + aaq, s.q)
              * step(1e-4, _GooOutline) * detail;
-    col = lerp(col, _GooOutlineColor.rgb, ol * _GooOutlineColor.a);
+
+    if (!alphaOnly)
+    {
+        // ---- リム（濡れた縁のツヤ。共通リム設定を断面法線で評価）----
+        col += SC_RimLight(s.Nt, V);
+        col = lerp(col, _GooGlossColor.rgb, saturate(gloss));
+        col = lerp(col, _GooOutlineColor.rgb, ol * _GooOutlineColor.a);
+    }
 
     // ---- 不透明度 ----
     // 中心（厚いのに屈折で透けて見える所）ほど透け、縁（斜めに見る所）ほど
@@ -185,6 +189,14 @@ fixed4 STG_GooFinishAAWet(float3 col, float extraAlpha, STG_GooSurface s, float 
     a *= 1.0 - smoothstep(-aa, aa, d);
 
     return fixed4(col, a);
+}
+
+fixed4 STG_GooFinishAAWet(float3 col, float extraAlpha, STG_GooSurface s, float d,
+                          float3 N, float3 V, float3 L, float glossNoise, float detail,
+                          float aaD, float aaQ, float wet)
+{
+    return STG_GooFinishAAWetEx(col, extraAlpha, s, d, N, V, L, glossNoise, detail,
+                                aaD, aaQ, wet, false);
 }
 
 // STG_GooFinishAAWet が返す不透明度の上限（2026-10-14 軽量化。深度だけのパスや近接表示の早い棄却用）。

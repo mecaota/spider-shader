@@ -403,7 +403,7 @@ Decals と Followers は、Inspector の「子から集める」ボタンでま�
 | 名前 | 内容 |
 |---|---|
 | `_GroupRole` | 1＝代表（まとめて描く）、0＝単独、-1＝代表に任せて描かない |
-| `_GroupCylA` / `_GroupCylB` | 巻き模様の軸。A の xyz＝軸が通る点、w＝全体を包む半径（m）。B の xyz＝軸の向き × 半分の高さ |
+| `_GroupCylA` | 巻き模様の軸が通る点と全体を包む半径。xyz＝軸が通る点、w＝全体を包む半径（m） |
 | `_GroupWrapOrigin` | xyz＝巻き模様の高さを測る原点、w＝1 で有効（0 なら `_GroupCylA` の点） |
 | `_GroupBoxHalf` | 代表の箱を広げた半サイズ（オブジェクト空間。全部位を包む大きさ） |
 | `_GroupMemA[16]` | 部位ごとの円筒。xyz＝中心（ワールド）、w＝半径（m） |

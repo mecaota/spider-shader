@@ -257,18 +257,6 @@ float SCG_VolumeFieldC(float3 p, SCG_FieldConst fc, bool allowSkip, out float ca
     return best;
 }
 
-// 従来の呼び方（飛ばさない。端の値 cap も厳密に従来どおり）
-float SCG_VolumeField(float3 p, out float cap)
-{
-    return SCG_VolumeFieldC(p, SCG_MakeFieldConst(), false, cap);
-}
-
-float SCG_VolumeDistance(float3 p)
-{
-    float cap;
-    return SCG_VolumeField(p, cap);
-}
-
 // レイマーチ・法線・二分法用（距離だけを使う。遠い部位を飛ばす）
 float SCG_VolumeDistanceC(float3 p, SCG_FieldConst fc)
 {
@@ -367,11 +355,7 @@ float SCG_DepthHiddenAt(float2 pix, float2 texel, bool flipY, float3 ro, float3 
     float2 uv = pix * texel;
     if (flipY) uv.y = 1.0 - uv.y;
     float raw = SC_SAMPLE_DEPTH_LOD(SC_DEPTH_UV(saturate(uv)));
-#if defined(UNITY_REVERSED_Z)
-    bool hasSurface = raw > 1e-7;                      // 空（面が無い）は隠れていない
-#else
-    bool hasSurface = raw < 1.0 - 1e-7;
-#endif
+    bool hasSurface = SC_HasDepth(raw);                  // 空（面が無い）は隠れていない
     float eyeZ = LinearEyeDepth(raw);
     // この画素中心の視線（視線深度 1 m あたりの進み）。SC_ViewPosAt と同じ逆射影
     float2 ndc = float2(uv.x * 2.0 - 1.0, (uv.y * 2.0 - 1.0) * _ProjectionParams.x);
@@ -436,7 +420,8 @@ bool SCG_QuadHidden(float2 svPos, float2 screenUV, float3 ro, float3 halfBox)
 }
 
 // svPos = SV_Position.xy（隠れた quad を捨てる SCG_QuadHidden に使う）
-fixed4 SCG_ShadeGroupShell(float2 screenUV, float3 worldDir, float2 svPos, out float rawOut)
+// depthOnly = true で不透明度だけを求め、色・光の計算を省く（GROUP_SHELL_DEPTH 用）
+fixed4 SCG_ShadeGroupShell(float2 screenUV, float3 worldDir, float2 svPos, bool depthOnly, out float rawOut)
 {
     rawOut = 0;
     float3 origin = _WorldSpaceCameraPos;
@@ -530,14 +515,21 @@ fixed4 SCG_ShadeGroupShell(float2 screenUV, float3 worldDir, float2 svPos, out f
     }
     float3 wrap, colX, colY;
     SCG_AxisWrap(wp, wrap, colX, colY);
-    fixed4 color = SC_ShadeCocoonAtExUnclipped(wrap, wp, n, colX, colY, edge);
+    float capWeight = 0.0;
+#if !(defined(SC_COCOON_SHEET_STYLE) && defined(SC_SURFACE_NET))
+    capWeight = smoothstep(0.3, 0.8, abs(dot(n, normalize(colY))));
+#endif
+    // 端の蓋が効く画素（capWeight > 0）は lerp(color.a, capAlpha, capWeight) が color.a より下がり得るため、
+    // depthOnly でも途中打ち切り（earlyStop）を無効にする。
+    bool   earlyStop = depthOnly && (capWeight <= 0.0);
+    fixed4 color     = SC_ShadeCocoonAtExUnclippedStop(wrap, wp, n, colX, colY, edge,
+                                                       earlyStop, SCG_SHELL_DEPTH_ALPHA + 1e-5, depthOnly);
     // Close the axial openings with overlapping silk ribbons. Cylindrical UVs
     // collapse on a cap and the old edge fray erased it altogether. A shared
     // planar weave covers the space between limbs without a camera-facing fill.
     // 蜘蛛の巣ドレープ風（キーワード SC_SURFACE_NET）は模様がそのまま端まで続くので、端の蓋の織りは描かない
 #if !(defined(SC_COCOON_SHEET_STYLE) && defined(SC_SURFACE_NET))
     {
-        float capWeight = smoothstep(0.3, 0.8, abs(dot(n, normalize(colY))));
         float3 planeX = normalize(unity_ObjectToWorld._m00_m10_m20);
         float3 planeZ = normalize(unity_ObjectToWorld._m02_m12_m22);
         float2 capUV = wrap.xz * 0.65 + 0.5;
@@ -553,26 +545,29 @@ fixed4 SCG_ShadeGroupShell(float2 screenUV, float3 worldDir, float2 svPos, out f
         {
             // Two crossing sets of the same viscous ribbons make the opening dense,
             // with small fibre gaps rather than an opaque flat disk.
-            fixed4 capA = SC_CompositeGooUnclipped(capUV, n, planeX, planeZ, wp,
-                                        capAA, false, false, false, 1.0);
-            fixed4 capB = SC_CompositeGooUnclipped(float2(capUV.y, -capUV.x) + 0.173,
+            fixed4 capA = SC_CompositeGooUnclippedStop(capUV, n, planeX, planeZ, wp,
+                                        capAA, false, false, false, 1.0, false, 2.0, depthOnly);
+            fixed4 capB = SC_CompositeGooUnclippedStop(float2(capUV.y, -capUV.x) + 0.173,
                                         n, planeZ, -planeX, wp,
-                                        capAA.yx, false, false, false, 1.0);
+                                        capAA.yx, false, false, false, 1.0, false, 2.0, depthOnly);
             float capAlpha = capA.a + capB.a * (1.0 - capA.a);
-            float3 capPremul = capA.rgb * capA.a + capB.rgb * capB.a * (1.0 - capA.a);
             alpha = lerp(color.a, capAlpha, capWeight);
-            color.rgb = lerp(color.rgb * color.a, capPremul, capWeight) / max(alpha, 1e-5);
+            if (!depthOnly)
+            {
+                float3 capPremul = capA.rgb * capA.a + capB.rgb * capB.a * (1.0 - capA.a);
+                color.rgb = lerp(color.rgb * color.a, capPremul, capWeight) / max(alpha, 1e-5);
+            }
         }
         else
         {
             alpha = color.a;
-            color.rgb = (color.rgb * color.a) / max(alpha, 1e-5);
+            if (!depthOnly) color.rgb = (color.rgb * color.a) / max(alpha, 1e-5);
         }
         color.a = alpha;
     }
 #endif
-    // ほぼ透明な所は捨てる。深度を書くのは、さらに濃い所だけ（GROUP_SHELL_DEPTH パス）
-    clip(color.a - 0.06);
+    // ほぼ透明な所は捨てる（深度パスは呼び出し側が 0.5 で捨てるので不要）。
+    if (!depthOnly) clip(color.a - 0.06);
     float4 cp = UnityWorldToClipPos(wp);
     rawOut = cp.z / cp.w;
     #if defined(SHADER_API_GLCORE) || defined(SHADER_API_GLES) || defined(SHADER_API_GLES3)

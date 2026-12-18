@@ -276,7 +276,6 @@ public class CocoonGroupLinker : UdonSharpBehaviour
         rad += wrap;
         Vector3 center = c0 + a * ((yMin + yMax) * 0.5f);
         _mpb.SetVector("_GroupCylA", new Vector4(center.x, center.y, center.z, rad));
-        _mpb.SetVector("_GroupCylB", new Vector4(a.x * half, a.y * half, a.z * half, 0f));
 
         // 描く範囲 = 仲間それぞれの円筒（単独のときと同じ範囲）
         int m = 0;

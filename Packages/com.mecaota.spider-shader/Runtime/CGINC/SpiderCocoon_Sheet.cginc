@@ -98,13 +98,38 @@ float2 SCS_Rotate(float2 p, float deg)
     return float2(p.x * c - p.y * s, p.x * s + p.y * c);
 }
 
+// 帯 1 層分の塗りと over 合成（SCS_SheetLayers / SCS_SheetLayersHelix の共通末尾）。
+// earlyStop && accA * windFade >= stopAlpha になったら true を返す（呼び出し側のループを抜ける）。
+bool SCS_ShadeAndBlendSheetLayer(float dM, float rM, float2 g, float x, float fray,
+                                 int li, float lf, float aaM, float3 N, float3 Ta, float3 Tb,
+                                 float3 L, float3 V, float wet,
+                                 bool earlyStop, float stopAlpha, float windFade, bool alphaOnly,
+                                 inout float3 accRGB, inout float accA)
+{
+    STG_GooSurface gs = STG_GooProfile(dM, rM, g, N, Ta, Tb);
+    float3 col    = alphaOnly ? float3(0.0, 0.0, 0.0) : STG_GooBaseColor(gs, N, L);
+    float  aaQ    = min(aaM / rM, 1.0);
+    float  detail = saturate(1.6 - aaQ * 2.5);          // 数 px しかない束では輪郭線・ツヤを弱める
+    float  gn     = SC_ValueNoise1(x * _SheetBeadFreq * 0.6 + 3.3);
+    fixed4 cl     = STG_GooFinishAAWetEx(col, 0.0, gs, dM, N, V, L, gn, detail,
+                                         min(aaM * 0.6, rM), aaQ, wet, alphaOnly);
+    cl.a *= fray;
+    if (li > 0) cl.a *= pow(saturate(_SheetLayerOpacity), lf);
+
+    if (!alphaOnly) accRGB = cl.rgb * cl.a + accRGB * (1.0 - cl.a);
+    accA = cl.a + accA * (1.0 - cl.a);
+
+    // 深度パス: もう芯（stopAlpha 以上）と決まったので、残りの層は見ない
+    return earlyStop && (accA * windFade >= stopAlpha);
+}
+
 // 帯の層を重ねた色を、メートル座標 m（a = 体の周りを回る長さ, h = 軸方向の高さ）で求める。
 // 戻り値 accRGB は事前乗算の蓄積色、accA は不透明度（巻きアニメの windFade は掛けない）。
 // 画面微分（fwidth / ddx / ddy）もテクスチャも使わないので、分岐の中で呼んでもよい。
 // AA 幅 aaM は呼び出し側が分岐の外で求めて渡す。中身は第12往復までの SC_ShadeSheetAtExUnclippedStop のループそのまま。
 void SCS_SheetLayers(float2 m, float aaM, float3 N, float3 Tc, float3 axisDir, float3 L, float3 V, float wet,
                      float band, float alongMul, int layers, float edge01,
-                     bool earlyStop, float stopAlpha, float windFade,
+                     bool earlyStop, float stopAlpha, float windFade, bool alphaOnly,
                      out float3 accRGB, out float accA)
 {
     accRGB = 0.0;      // 事前乗算の蓄積色（内側→外側の over 合成）
@@ -149,21 +174,9 @@ void SCS_SheetLayers(float2 m, float aaM, float3 N, float3 Tc, float3 axisDir, f
         float3 Ta = Tc * c + axisDir * s;
         float3 Tb = -Tc * s + axisDir * c;
 
-        STG_GooSurface gs = STG_GooProfile(dM, rM, g, N, Ta, Tb);
-        float3 col  = STG_GooBaseColor(gs, N, L);
-        float  aaQ  = min(aaM / rM, 1.0);
-        float  detail = saturate(1.6 - aaQ * 2.5);          // 数 px しかない束では輪郭線・ツヤを弱める
-        float  gn   = SC_ValueNoise1(x * _SheetBeadFreq * 0.6 + 3.3);
-        fixed4 cl   = STG_GooFinishAAWet(col, 0.0, gs, dM, N, V, L, gn, detail,
-                                         min(aaM * 0.6, rM), aaQ, wet);
-        cl.a *= fray;
-        if (li > 0) cl.a *= pow(saturate(_SheetLayerOpacity), lf);
-
-        accRGB = cl.rgb * cl.a + accRGB * (1.0 - cl.a);
-        accA   = cl.a          + accA   * (1.0 - cl.a);
-
-        // 深度パス: もう芯（stopAlpha 以上）と決まったので、残りの層は見ない
-        if (earlyStop && accA * windFade >= stopAlpha) break;
+        if (SCS_ShadeAndBlendSheetLayer(dM, rM, g, x, fray, li, lf, aaM, N, Ta, Tb, L, V, wet,
+                                          earlyStop, stopAlpha, windFade, alphaOnly, accRGB, accA))
+            break;
     }
 }
 
@@ -253,7 +266,7 @@ void SCS_HelixGooField(float2 uv, out float dist, out float2 grad, out float rad
 //   ほつれ・ツヤの乱れは x の関数なので同じ。層のずれは u と h に足す定数なので同じ。
 void SCS_SheetLayersHelix(float u, float h, float rhoM, float aaM, float3 N, float3 Tc, float3 axisDir,
                           float3 L, float3 V, float wet, float band, float alongMul, int layers, float edge01,
-                          bool earlyStop, float stopAlpha, float windFade,
+                          bool earlyStop, float stopAlpha, float windFade, bool alphaOnly,
                           out float3 accRGB, out float accA)
 {
     accRGB = 0.0;
@@ -320,21 +333,9 @@ void SCS_SheetLayersHelix(float u, float h, float rhoM, float aaM, float3 N, flo
         float fray = smoothstep(cut, cut + 0.3, edge01);
         dM += rM * (1.0 - fray);
 
-        STG_GooSurface gs = STG_GooProfile(dM, rM, g, N, Ta, Tb);
-        float3 col  = STG_GooBaseColor(gs, N, L);
-        float  aaQ  = min(aaM / rM, 1.0);
-        float  detail = saturate(1.6 - aaQ * 2.5);          // 数 px しかない束では輪郭線・ツヤを弱める
-        float  gn   = SC_ValueNoise1(x * _SheetBeadFreq * 0.6 + 3.3);
-        fixed4 cl   = STG_GooFinishAAWet(col, 0.0, gs, dM, N, V, L, gn, detail,
-                                         min(aaM * 0.6, rM), aaQ, wet);
-        cl.a *= fray;
-        if (li > 0) cl.a *= pow(saturate(_SheetLayerOpacity), lf);
-
-        accRGB = cl.rgb * cl.a + accRGB * (1.0 - cl.a);
-        accA   = cl.a          + accA   * (1.0 - cl.a);
-
-        // 深度パス: もう芯（stopAlpha 以上）と決まったので、残りの層は見ない
-        if (earlyStop && accA * windFade >= stopAlpha) break;
+        if (SCS_ShadeAndBlendSheetLayer(dM, rM, g, x, fray, li, lf, aaM, N, Ta, Tb, L, V, wet,
+                                          earlyStop, stopAlpha, windFade, alphaOnly, accRGB, accA))
+            break;
     }
 }
 
@@ -345,7 +346,7 @@ void SCS_SheetLayersHelix(float u, float h, float rhoM, float aaM, float3 N, flo
 // 最後に巻きアニメの windFade を掛けるので、途中の判定にも windFade を掛けて比べる。
 fixed4 SC_ShadeSheetAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N,
                                       float3 colX, float3 colY, float edge01,
-                                      bool earlyStop, float stopAlpha)
+                                      bool earlyStop, float stopAlpha, bool alphaOnly)
 {
     float boxW = length(colX);                 // 箱の幅 m（ローカル 1 あたり）
     float boxH = length(colY);                 // 箱の高さ m
@@ -389,23 +390,18 @@ fixed4 SC_ShadeSheetAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N
     [branch] if (SCS_SeamlessPass && _SheetSeamBlend > 0.0)
     {
         SCS_SheetLayersHelix(ang / UNITY_TWO_PI, m.y, rhoM, aaM, N, Tc, axisDir, L, V, wet, band, alongMul,
-                             layers, edge01, earlyStop, stopAlpha, windFade, accRGB, accA);
+                             layers, edge01, earlyStop, stopAlpha, windFade, alphaOnly, accRGB, accA);
     }
     else
     {
         // 前と同じ巻き方（網つきの全身の繭・ほかのパス。前と同じ計算・同じ値）
         SCS_SheetLayers(m, aaM, N, Tc, axisDir, L, V, wet, band, alongMul, layers, edge01,
-                        earlyStop, stopAlpha, windFade, accRGB, accA);
+                        earlyStop, stopAlpha, windFade, alphaOnly, accRGB, accA);
     }
 
     // Blend SrcAlpha で α が再度掛かるため割り戻す（繭の帯と同じ）。巻きアニメは最後に α だけ下げる
-    return fixed4(accRGB / max(accA, 1e-4), accA * windFade);
-}
-
-fixed4 SC_ShadeSheetAtExUnclipped(float3 localPos, float3 worldPos, float3 N,
-                                  float3 colX, float3 colY, float edge01)
-{
-    return SC_ShadeSheetAtExUnclippedStop(localPos, worldPos, N, colX, colY, edge01, false, 2.0);
+    return alphaOnly ? fixed4(0.0, 0.0, 0.0, accA * windFade)
+                     : fixed4(accRGB / max(accA, 1e-4), accA * windFade);
 }
 
 #endif // SPIDERCOCOON_SHEET_INCLUDED
