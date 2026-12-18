@@ -2,7 +2,7 @@
 // CocoonMesh.shader — 通常メッシュ向けの繭シェーダー (VRChat / Built-in RP)
 //
 //  MeshRenderer 自体の表面へ、UV ではなくオブジェクト空間座標で繭デカールと
-//  同じ粘液の帯・巻きアニメ（_WindProgress）を描く（深度テクスチャ不要・1 パス）。
+//  同じ粘液の帯・巻きアニメ（_WindProgress）を描く（深度テクスチャ不要。内壁と外側の 2 パス）。
 // =============================================================================
 Shader "mecaota/CocoonMesh"
 {
@@ -85,21 +85,7 @@ Shader "mecaota/CocoonMesh"
             "IgnoreProjector" = "True"
         }
 
-        Pass
-        {
-            Name "FORWARD"
-            Tags { "LightMode" = "ForwardBase" }
-
-            Cull   Back
-            ZWrite Off
-            Blend  SrcAlpha OneMinusSrcAlpha
-
-            CGPROGRAM
-            #pragma vertex   vert
-            #pragma fragment frag
-            #pragma target   3.5
-            #pragma multi_compile_instancing
-
+        CGINCLUDE
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
 
@@ -124,6 +110,7 @@ Shader "mecaota/CocoonMesh"
                 float4 pos      : SV_POSITION;
                 float3 localPos : TEXCOORD0;
                 float3 worldPos : TEXCOORD1;
+                float3 objPos   : TEXCOORD2;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -140,13 +127,20 @@ Shader "mecaota/CocoonMesh"
                 // デカールの箱ローカル規約（y ∈ [-0.5, 0.5], 半径 0.5）へ合わせる
                 o.localPos = v.vertex.xyz * float3(1.0, _AxisScale, 1.0);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.objPos   = v.vertex.xyz;
                 return o;
             }
 
-            fixed4 frag(v2f_cm i) : SV_Target
+            // inner = 1 で筒の内壁(裏面)を描く。陰影は内向きの法線、帯の向きは外側の見た目にそろえる、層は逆の順
+            fixed4 ShadeCocoonMesh(v2f_cm i, float inner)
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                // 円筒マッピングでは上下を向いた平らなふたに帯を描けないので、描かない。
+                // _AxisScale を掛ける前の座標で、頂点の法線ではなく面そのものの向きを見る。
+                // normalize しないので、真横から見て外積が 0 でも NaN にならない(そのときは描く)
+                float3 c = cross(ddy(i.objPos), ddx(i.objPos));
+                if (c.y * c.y > 0.9998 * dot(c, c)) discard;
 
                 float  axisScale = max(_AxisScale, 1e-4);
                 float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);
@@ -155,8 +149,48 @@ Shader "mecaota/CocoonMesh"
                 float3 colZ = float3(unity_ObjectToWorld._m02, unity_ObjectToWorld._m12, unity_ObjectToWorld._m22);
 
                 float3 N = SC_CylRadialNormalEx(i.localPos, colX, colY, colZ);
+                if (inner > 0.5) return SC_ShadeCocoonInnerAtEx(i.localPos, i.worldPos, N, colX, colY, 1.0);
                 return SC_ShadeCocoonAtEx(i.localPos, i.worldPos, N, colX, colY, 1.0);
             }
+
+            fixed4 fragOuter(v2f_cm i) : SV_Target { return ShadeCocoonMesh(i, 0.0); }
+            fixed4 fragInner(v2f_cm i) : SV_Target { return ShadeCocoonMesh(i, 1.0); }
+        ENDCG
+
+        // 1 パス目: 筒の内壁(裏面)。ふたを描かないので、開いた端から内側が見える。
+        // 先に内側、後に外側を描くと、ZWrite Off の半透明でも重なりの順が正しくなる
+        Pass
+        {
+            Name "FORWARD_INNER"
+            Tags { "LightMode" = "ForwardBase" }
+
+            Cull   Front
+            ZWrite Off
+            Blend  SrcAlpha OneMinusSrcAlpha
+
+            CGPROGRAM
+            #pragma vertex   vert
+            #pragma fragment fragInner
+            #pragma target   3.5
+            #pragma multi_compile_instancing
+            ENDCG
+        }
+
+        // 2 パス目: 筒の外側(表面)
+        Pass
+        {
+            Name "FORWARD"
+            Tags { "LightMode" = "ForwardBase" }
+
+            Cull   Back
+            ZWrite Off
+            Blend  SrcAlpha OneMinusSrcAlpha
+
+            CGPROGRAM
+            #pragma vertex   vert
+            #pragma fragment fragOuter
+            #pragma target   3.5
+            #pragma multi_compile_instancing
             ENDCG
         }
     }
