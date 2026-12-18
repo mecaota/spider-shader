@@ -11,6 +11,14 @@
 //  メッシュは高さの中央が原点、スケール = s * (1.75, _WrapHeight, 1.75)。
 //  頂点をオブジェクト空間の値から作るので、呼ぶ側のシェーダーに "DisableBatching"="True" が必須。
 //  include 前に TS_NORMAL_FORWARD を定義すると、法線は中央差分(5点)から片側差分(3点)に切り替わる。
+//  立位から外れるにつれ全関節の支持平面による包みに移る。TS_WrapMapped の最後の出力は巻き座標。
+//  TS_BUNDLE 定義時は TS_WrapVertex の代わりに TS_BundleVertex を使う(uv.x は共通筒0、各筒1～4、連結5～7)。_TS_A0～3, _TS_B0～3 は筒ローカルの端点と半径(未使用は最初の組を複写)。
+//  TS_BUNDLE 定義時も、端点を渡すまではレンダラーを無効にする。
+//  崩れた姿勢の袋は、元のメッシュの範囲より横へ広がり、床の下や頭の上へもはみ出すことがある。呼ぶ側でメッシュの Bounds を広げておく。
+//  TS_BUNDLE の頂点は筒ローカル。各筒(uv.x 1～4)は、端点から半径の向きへ r、軸の向きへ両端で 0.575r 外に出る(1 軸あたり最大 約 1.16r)。
+//  r は各筒の _TS_Ai.w で決まり、_TS_Bi.w は使わない。連結の糸の太さは、筒 1 の側の端で _TS_A0.w の 0.68 倍、筒 i の側の端で r の 0.68 倍になる。
+//  共通の筒(uv.x 0)は、端点を半径 .w(A・B とも)の球として包んで丸めるので、水平には端点の広がりに比例して外に出る。
+//  Bounds の余白(端点の範囲の外に足す量。安全な上限): 水平は軸ごとに「その軸の端点の広がりの半分 × 0.24 + 最大の .w × 1.24 + 0.004」、上下は「最大の .w × 1.16」。
 //  UNITY_SETUP_INSTANCE_ID の後で:
 //    float3 posOS, normalWS;
 //    TS_WrapVertex(v.vertex.y, v.vertex.xz, posOS, normalWS); // y は [-.5,.5]、xz は単位ベクトル
@@ -117,7 +125,209 @@ float3 TS_Shell(float y, float2 n, float2 skirt)
     return float3(p.x,y,p.y);
 }
 
-void TS_WrapVertex(float height, float2 direction, out float3 posOS, out float3 normalWS)
+// 水平8方向の支持平面。両端の球を含む半空間は、その間のカプセルも含む。
+struct TS_Hull
+{
+    float4 sides, down, up, low, high, a, b, c, d;
+    float4 diag, dd, du, dl, dh, da, db;
+    float2 ends;
+};
+
+TS_Hull TS_EmptyHull()
+{
+    TS_Hull h;
+    h.sides = h.down = h.up = h.low = h.high = -100;
+    h.a = h.b = h.diag = h.dd = h.du = h.dl = h.dh = h.da = h.db = -100;
+    h.c = h.d = -100;
+    h.ends = -100;
+    return h;
+}
+
+void TS_AddRing(inout TS_Hull h, float4 b, float radius)
+{
+    float4 p = float4(b.xz,-b.xz)+radius;
+    h.sides = max(h.sides,p+b.w);
+    h.down = max(h.down,p-.75*b.y+1.25*b.w);
+    h.up = max(h.up,p+.75*b.y+1.25*b.w);
+    h.low = max(h.low,p-2.4*b.y+2.6*b.w);
+    h.high = max(h.high,p+2.4*b.y+2.6*b.w);
+    h.a = max(h.a,p-.29*b.y+1.0412*b.w);
+    h.b = max(h.b,p+.29*b.y+1.0412*b.w);
+    h.c = max(h.c,p-.12*b.y+1.00718*b.w);
+    h.d = max(h.d,p+.12*b.y+1.00718*b.w);
+    float2 q = float2(b.x+b.z,b.x-b.z)*.70710678;
+    p = float4(q,-q)+radius;
+    h.diag = max(h.diag,p+b.w);
+    h.dd = max(h.dd,p-.75*b.y+1.25*b.w);
+    h.du = max(h.du,p+.75*b.y+1.25*b.w);
+    h.dl = max(h.dl,p-2.4*b.y+2.6*b.w);
+    h.dh = max(h.dh,p+2.4*b.y+2.6*b.w);
+    h.da = max(h.da,p-.29*b.y+1.0412*b.w);
+    h.db = max(h.db,p+.29*b.y+1.0412*b.w);
+    h.ends = max(h.ends,float2(-b.y,b.y)+b.w);
+}
+
+void TS_AddBall(inout TS_Hull h, float4 b)
+{
+    TS_AddRing(h,b,0);
+}
+
+float3 TS_HullPoint(TS_Hull h, float t, float2 n)
+{
+    float cap = 1;
+#ifndef TS_BUNDLE
+    float d = saturate(min(t,1-t)*12);
+    cap = sqrt(d*(2-d));
+    float y = lerp(-h.ends.x,h.ends.y,saturate((t*12-1)*.1));
+#else
+    float y = lerp(-h.ends.x,h.ends.y,t);
+#endif
+    float4 e = min(h.sides,min(min(h.down+.75*y,h.up-.75*y),min(h.low+2.4*y,h.high-2.4*y)));
+    e = min(e,min(h.a+.29*y,h.b-.29*y));
+    e = min(e,min(h.c+.12*y,h.d-.12*y));
+    float4 diag = min(h.diag,min(min(h.dd+.75*y,h.du-.75*y),min(h.dl+2.4*y,h.dh-2.4*y)));
+    diag = min(diag,min(h.da+.29*y,h.db-.29*y));
+    float2 mid = (e.xy-e.zw)*.5;
+    float2 halfSize = (e.xy+e.zw)*.5;
+    float2 ray = n*halfSize;
+    float2 m = float2(mid.x+mid.y,mid.x-mid.y)*.70710678;
+    float2 v = float2(ray.x+ray.y,ray.x-ray.y)*.70710678;
+    // 対角面に中心が近づいても、細い突起が出ないようにする。
+    float limit = .48*max(halfSize.x,halfSize.y);
+#ifdef TS_BUNDLE
+    limit = max(limit,.035);
+    float pad = .004;
+    float roundness = 2.35;
+#else
+    limit = max(limit,.085);
+    float pad = .016;
+    float roundness = min(2.85,2.05+1.8*max(halfSize.x,halfSize.y));
+#endif
+    float4 k = float4(abs(n),max(v/max(limit,diag.xy-m),-v/max(limit,diag.zw+m)));
+    k *= k;
+    float scale = sqrt(sqrt(roundness/dot(k,k)));
+    float2 xz = mid + cap*(ray*scale+pad*n);
+#ifndef TS_BUNDLE
+    y += (t<.5 ? -.043 : .043)*(1-d);
+#endif
+    return float3(xz.x,y,xz.y);
+}
+
+void TS_HullVertex(TS_Hull h, float t, float2 n, float3 size, out float3 posOS, out float3 normalWS)
+{
+    float3 p = TS_HullPoint(h,t,n);
+    float2 stepN = float2(-n.y,n.x)*.046;
+#ifdef TS_NORMAL_FORWARD
+    float3 around = TS_HullPoint(h,t,normalize(n+stepN))-p;
+    float3 up = TS_HullPoint(h,t+.005,n)-p;
+#else
+    float3 around = TS_HullPoint(h,t,normalize(n+stepN))-TS_HullPoint(h,t,normalize(n-stepN));
+    float3 up = TS_HullPoint(h,t+.005,n)-TS_HullPoint(h,t-.005,n);
+#endif
+    float3 normal = cross(up,around) + float3(n.x,0,n.y)*1e-7;
+#ifndef TS_BUNDLE
+    if (t<=0 || t>=1) normal = float3(0,t-.5,0);
+#endif
+    normalWS = UnityObjectToWorldNormal(normal*size);
+    posOS = p/size;
+}
+
+#ifdef TS_BUNDLE
+float4 _TS_A0, _TS_B0, _TS_A1, _TS_B1, _TS_A2, _TS_B2, _TS_A3, _TS_B3;
+
+float _TS_Count, _TS_Split;
+
+void TS_BundleVertex(float height, float2 n, float part, out float3 posOS, out float3 normalWS, out float fade)
+{
+    float t = height+.5;
+    bool cord = part>=5;
+    float i = cord ? part-3 : part;
+    fade = part==0 ? 1-_TS_Split : (i<=_TS_Count ? _TS_Split : 0);
+    posOS = 0;
+    normalWS = float3(0,1,0);
+    if (fade<=0) return;
+    if (part==0)
+    {
+        TS_Hull h = TS_EmptyHull();
+        TS_AddBall(h,_TS_A0); TS_AddBall(h,_TS_B0);
+        TS_AddBall(h,_TS_A1); TS_AddBall(h,_TS_B1);
+        TS_AddBall(h,_TS_A2); TS_AddBall(h,_TS_B2);
+        TS_AddBall(h,_TS_A3); TS_AddBall(h,_TS_B3);
+        TS_HullVertex(h,t,n,float3(1,1,1),posOS,normalWS);
+        return;
+    }
+    float3 a = i==1 ? _TS_A0.xyz : i==2 ? _TS_A1.xyz : i==3 ? _TS_A2.xyz : _TS_A3.xyz;
+    float3 b = i==1 ? _TS_B0.xyz : i==2 ? _TS_B1.xyz : i==3 ? _TS_B2.xyz : _TS_B3.xyz;
+    float r = i==1 ? _TS_A0.w : i==2 ? _TS_A1.w : i==3 ? _TS_A2.w : _TS_A3.w;
+    if (cord)
+    {
+        b = (a+b)*.5;
+        a = (_TS_A0.xyz+_TS_B0.xyz)*.5;
+        r = lerp(_TS_A0.w,r,t)*(.19+.49*pow(abs(2*t-1),4));
+    }
+    float3 axis = b-a;
+    if (dot(axis,axis)<1e-8) { fade = 0; return; }
+    axis = normalize(axis);
+    float3 x = normalize(cross(axis,abs(axis.z)<.95 ? float3(0,0,1) : float3(1,0,0)));
+    float3 radial = n.x*x+n.y*cross(x,axis);
+    posOS = lerp(a,b,t)+r*radial;
+    if (!cord) posOS += axis*(height*r*1.15);
+    normalWS = UnityObjectToWorldNormal(radial);
+}
+#else
+float TS_Ordered(float4 f, float4 k, float4 t, float4 a, float4 w, float4 e, float4 s, float2 side)
+{
+    float2 front = float2(-side.y,side.x);
+    float3 lateral = float3(dot(a.xz-_Pelvis.xz,side),dot(w.xz-_Pelvis.xz,side),dot(e.xz-_Ribs.xz,side));
+    float3 depth = float3(dot(a.xz-_Pelvis.xz,front),dot(w.xz-_Pelvis.xz,front),dot(e.xz-_Ribs.xz,front));
+    float gap = min(min(k.y-f.y,t.y-k.y)-.12,_Pelvis.y+.09-t.y);
+    gap = min(gap,min(w.y+.01-a.y,min(e.y-w.y,s.y-e.y)-.055));
+    gap = min(gap,min(_Skull.y-.04-s.y,min(lateral.x,min(lateral.y,lateral.z))-.065));
+    gap = min(gap,min(dot(f.xz-_Pelvis.xz,side)-.005,dot(k.xz-_Pelvis.xz,side)));
+    gap = min(gap,min(.14-abs(dot(k.xz-_Pelvis.xz,front)),.18-abs(dot(f.xz-_Pelvis.xz,front))));
+    depth = abs(depth);
+    float reach = max(depth.x,max(depth.y,depth.z));
+    return min(smoothstep(-.045,0,gap),1-smoothstep(.115,.17,reach));
+}
+
+float TS_Upright()
+{
+    float2 side = _RS.xz-_LS.xz;
+    float len = length(side);
+    side /= max(len,.001);
+    float gap = min(len-.09,.12-abs(_RS.y-_LS.y));
+    gap = min(gap,min(_Ribs.y-_Pelvis.y-.13,_Skull.y-_Ribs.y-.09));
+    gap = min(gap,.19-length(_Skull.xz-_Pelvis.xz));
+    gap = min(gap,min(.095-abs(_LF.y-_RF.y),.14-abs(_LK.y-_RK.y)));
+    return min(smoothstep(-.045,0,gap),min(
+        TS_Ordered(_LF,_LK,_LT,_LH,_LW,_LE,_LS,-side),
+        TS_Ordered(_RF,_RK,_RT,_RH,_RW,_RE,_RS,side)));
+}
+
+void TS_FreePose(float height, float2 n, out float3 posOS, out float3 normalWS)
+{
+    TS_Hull h = TS_EmptyHull();
+    TS_AddBall(h,float4(_Skull.xyz,.16));
+    TS_AddBall(h,float4(_Ribs.xyz,.165));
+    TS_AddBall(h,float4(_Pelvis.xyz,.153));
+    TS_AddBall(h,float4(_LF.xyz,.115)); TS_AddBall(h,float4(_RF.xyz,.115));
+    TS_AddBall(h,float4(_LK.xyz,.086)); TS_AddBall(h,float4(_RK.xyz,.086));
+    TS_AddBall(h,float4(_LT.xyz,.105)); TS_AddBall(h,float4(_RT.xyz,.105));
+    TS_AddBall(h,float4(_LH.xyz,.078)); TS_AddBall(h,float4(_RH.xyz,.078));
+    TS_AddBall(h,float4(_LW.xyz,.071)); TS_AddBall(h,float4(_RW.xyz,.071));
+    TS_AddBall(h,float4(_LE.xyz,.078)); TS_AddBall(h,float4(_RE.xyz,.078));
+    TS_AddBall(h,float4(_LS.xyz,.115)); TS_AddBall(h,float4(_RS.xyz,.115));
+    if (_Hem.x>.215)
+    {
+        float r = (_Hem.x+.035)*smoothstep(.215,.265,_Hem.x);
+        float y = _Pelvis.y+_Hem.y;
+        TS_AddRing(h,float4(_Pelvis.x,y,_Pelvis.z,.035),r);
+    }
+    TS_HullVertex(h,height+.5,n,float3(1.75,_WrapHeight,1.75),posOS,normalWS);
+    posOS.y -= .5;
+}
+
+void TS_Standing(float height, float2 direction, out float3 posOS, out float3 normalWS)
 {
     float y = (height+.5)*_WrapHeight;
     float2 n = direction;
@@ -135,5 +345,23 @@ void TS_WrapVertex(float height, float2 direction, out float3 posOS, out float3 
     normalWS = UnityObjectToWorldNormal(cross(up,around)*size + float3(n.x,0,n.y)*1e-7);
     posOS = p/size - float3(0,.5,0);
 }
+
+void TS_WrapMapped(float height, float2 direction, out float3 posOS, out float3 normalWS, out float3 wrap)
+{
+    float upright = TS_Upright();
+    float3 p = 0, a = 0, q = 0, b = 0;
+    [branch] if (upright>0) TS_Standing(height,direction,p,a);
+    [branch] if (upright<1) TS_FreePose(height,direction,q,b);
+    posOS = lerp(q,p,upright);
+    normalWS = normalize(lerp(b,a,upright));
+    wrap = lerp(float3(direction.x*.17,height,direction.y*.17),p,upright);
+}
+
+void TS_WrapVertex(float height, float2 direction, out float3 posOS, out float3 normalWS)
+{
+    float3 wrap;
+    TS_WrapMapped(height,direction,posOS,normalWS,wrap);
+}
+#endif
 
 #endif
