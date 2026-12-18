@@ -1,26 +1,10 @@
 #if !COMPILER_UDONSHARP
-// このファイルは C# の null 許容の注釈（nullable）を使わない書き方をしている。利用側のプロジェクトが
-// 追加のコンパイラ引数（csc.rsp の -nullable:enable など）で注釈を有効にしても警告が出ないよう、明示的に無効にする。
 #nullable disable
 // =============================================================================
-// SpiderWebBakeBackup.cs — 巣を lilToon に焼き込む前の「元の設定」の控え（データだけのコンポーネント）
+// SpiderWebBakeBackup.cs — lilToon 焼き込み前の元設定を保持するデータ専用コンポーネント（処理メソッド禁止）
 //
-//  ・Tools/SpiderShader/SpiderWeb を lilToon に焼き込む… で焼いたとき、焼いたレンダラーに自動で付く。
-//  ・持つのは「元の値」だけ:
-//      - 元のマテリアル（参照）と、その全部の値の写し（元のアセットが消えても作り直せるように）
-//      - 焼き込みで変えたレンダラーの設定（影など）
-//      - 焼き込みの設定・作ったアセットの場所・同意した注意事項
-//    インスペクター（Editor/SpiderWebBakeBackupEditor.cs）の「元に戻す」で、焼く前の状態に戻せる。
-//
-//  ■ Play モードとビルドに影響しないしくみ
-//    1. Unity のメッセージ関数（Awake / Start / Update / OnValidate / Reset など）を 1 つも持たない。
-//       このクラスにはメソッドが無いので、Play 中も何もしない（値を持っているだけ）。
-//    2. VRC.SDKBase.IEditorOnly を付けてある（VRChat SDK の「エディター専用」の印）。
-//    3. ワールドのビルドでは Editor/SpiderWebBakeBuildStrip.cs がシーンから取り除く
-//       （Play に入るときは何もしない）。焼き込みのときに HideFlags.DontSaveInBuild も付ける。
-//    4. UdonSharp のコンパイルからは見えないようにしてある（#if !COMPILER_UDONSHARP。Udon では使わない）。
-//
-//  ★ ここにはメソッドを書かないこと（処理はすべて Editor 側の SpiderWebLilToonBaker.cs）。
+//  ・Play / ビルド除外のため、Unity ライフサイクル関数を持たず、VRC.SDKBase.IEditorOnly・
+//    HideFlags.DontSaveInBuild・SpiderWebBakeBuildStrip（Editor）・#if !COMPILER_UDONSHARP で保護する。
 // =============================================================================
 using System;
 using UnityEngine;

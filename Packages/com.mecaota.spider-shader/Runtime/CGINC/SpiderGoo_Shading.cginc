@@ -3,24 +3,20 @@
 
 // ---------------------------------------------------------------------------
 // SpiderGoo_Shading.cginc
-// 粘液の塗り（SpiderSilk / SpiderWeb / Cocoon / CocoonDecal で共通）。
+// 粘液シェーディング共通実装（`CocoonProjector` を除く全 8 シェーダーおよび焼き込み用）。
 //
-// 形（距離場 d = 輪郭までの符号付き距離。負=粘液の中）は各シェーダーが作り、
-// ここでは「その形を、ぬめっとした丸い粘液として塗る」部分だけを受け持つ。
-//   1. STG_GooProfile   : 輪郭からの深さ q から、丸い断面の法線を作る
-//   2. STG_GooBaseColor : トゥーン陰影（明部/影部の 2 色）＋シーン光
-//   3. STG_GooFinish    : リム・ハイライトの筋・輪郭線・透け・アンチエイリアス
-// 2 と 3 の間で呼び出し側が色を加工できる（糸の「透ける繊維」など）。
+// 呼び出し側が生成した符号付き距離場 d（負=粘液内側）を受け取り、丸断面法線・陰影・仕上げを担当:
+//   1. STG_GooProfile   : 輪郭深さ q から丸断面の法線 Nt を構築
+//   2. STG_GooBaseColor : トゥーン陰影（明部/影部）＋シーン光
+//   3. STG_GooFinish*   : リム・ハイライト筋・輪郭線・透過・AA
 //
-// 前提 include: SpiderCocoon_Noise → Common → Thread → Lighting（.shader 側）
+// 前提 include: SpiderCocoon_Noise → Common → Thread → Lighting
 // ---------------------------------------------------------------------------
 
-// 粘液感・色・陰影・光沢（_GooAmount / _GooColor … / _GooGloss*）は「質感」として
-// 5 シェーダー（蜘蛛糸・蜘蛛の巣・繭・繭デカール・蜘蛛の巣ドレープ）で共通の uniform。宣言は SpiderSilk_Look.cginc の 1 か所だけ
-// （Common 経由で読み込み済み。ここでも明示しておく。ガードで二重にはならない）。
+// 質感 21 項目（_GooAmount 等）は全 8 シェーダー共通。宣言は SpiderSilk_Look.cginc に集約（ガードで重複防止）。
 #include "SpiderSilk_Look.cginc"
 
-// 2D -> 2D hash [0,1)（テクスチャ不要・決定論的）
+// 2D -> 2D 決定論的ハッシュ [0, 1)
 float2 STG_Hash22(float2 p)
 {
     float3 p3 = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
@@ -28,7 +24,7 @@ float2 STG_Hash22(float2 p)
     return frac((p3.xx + p3.yz) * p3.zy);
 }
 
-// 2D value noise 0..1（格子点の乱数を滑らかに補間。継ぎ目の無いまだら模様）
+// 2D バリューノイズ [0, 1)
 float STG_ValueNoise2(float2 p)
 {
     float2 i = floor(p);
@@ -41,8 +37,7 @@ float STG_ValueNoise2(float2 p)
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
 }
 
-// 片方の軸だけ周期的な 2D value noise 0..1。period.x / period.y が 0 より大きい
-// 軸は、その値（整数）で格子を巡回させる＝円周の継ぎ目でも模様が連続する。
+// 周期指定可能な 2D バリューノイズ [0, 1)（period > 0.5 の軸を整数格子で巡回しシーム連続化）
 float STG_ValueNoise2Wrap(float2 p, float2 period)
 {
     float2 i  = floor(p);
@@ -58,12 +53,8 @@ float STG_ValueNoise2Wrap(float2 p, float2 period)
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
 }
 
-// 多項式 smooth-min（Inigo Quilez）。a,b の小さい方を取りつつ、k 以内では
-// 丸く膨らませてつなぐ＝粘液が水かき状に融合した形になる。
-// 出力 h は「a 側の重み」。勾配・半径などの付随量も同じ h で補間する。
-// ※ lerp(b, a, h) の形で書くと、片方が「糸が無い」ことを表す巨大な値（1e6 等）の
-//   とき b + (a-b) の桁落ちで小さい方の値が潰れる。min(a,b) から引く形なら
-//   数学的に同じ値で桁落ちしない。
+// 多項式 smooth-min（Inigo Quilez 式）。k 以内で丸く融合させ粘液の膜を形成。出力 h は a 側重み。
+// 片側が巨大 sentinel（1e6 等）のとき lerp(b, a, h) では桁落ちで小さい値が潰れるため、min(a,b) からの減算式を使用。
 float STG_SMin(float a, float b, float k, out float h)
 {
     k = max(k, 1e-5);
@@ -72,8 +63,7 @@ float STG_SMin(float a, float b, float k, out float h)
     return min(a, b) - m * m * k * 0.25;
 }
 
-// ライト方向。ライトが無いシーンでは _WorldSpaceLightPos0 が 0 になる
-// （normalize で NaN）ので、真上から照らしたことにする。
+// ワールド空間ライト方向（無光環境での _WorldSpaceLightPos0 == 0 による normalize NaN 回避）
 float3 STG_GooLightDir()
 {
     return (dot(_WorldSpaceLightPos0.xyz, _WorldSpaceLightPos0.xyz) > 1e-6)
@@ -88,11 +78,10 @@ struct STG_GooSurface
     float3 Nt;     // 丸い断面の法線（ワールド）
 };
 
-// 丸い断面を作る。
-//   d    : 距離場（負=粘液の中）   r : その場所の束の半径（d と同じ単位）
-//   g    : 輪郭の外向き（x=T 方向, y=B 方向。正規化済み）
-//   N    : 面の法線（視線側を向いたもの）  T, B : 面の接線（ワールド）
-// 丸い棒の断面なら、法線は (横向き q, 正面 sqrt(1-q^2)) → 輪郭ほど横を向いて陰る。
+// 丸断面プロファイル構築。
+//   d    : 符号付き距離（負=内側）  r : 束の半径（d と同単位）
+//   g    : 輪郭外向き方向（T/B 平面内、正規化済み）
+//   N    : 面法線（視線側）          T, B : ワールド接線基底
 STG_GooSurface STG_GooProfile(float d, float r, float2 g, float3 N, float3 T, float3 B)
 {
     STG_GooSurface s;
@@ -103,7 +92,7 @@ STG_GooSurface STG_GooProfile(float d, float r, float2 g, float3 N, float3 T, fl
     return s;
 }
 
-// 輪郭の外向きをワールドのベクトルで直接渡す版（繭のように糸の向きが層ごとに違う場合）
+// 輪郭外向きをワールドベクトルで直接指定する版（層ごとに糸向きが異なる場合用）
 STG_GooSurface STG_GooProfileW(float d, float r, float3 outW, float3 N)
 {
     STG_GooSurface s;
@@ -114,49 +103,41 @@ STG_GooSurface STG_GooProfileW(float d, float r, float3 outW, float3 N)
     return s;
 }
 
-// トゥーン陰影（階調は共通の _ToonSteps / _ToonSmooth。1 段ならアニメ風の 2 色）
+// トゥーン陰影（_ToonSteps=1 で 2 階調）
 float3 STG_GooBaseColor(STG_GooSurface s, float3 N, float3 L)
 {
     float  toon = SC_ToonRamp(dot(s.Nt, L) * 0.5 + 0.5 - _GooShade, _ToonSteps, _ToonSmooth);
     float3 col  = lerp(_GooShadowColor.rgb, _GooColor.rgb, toon);
-    // シーン光: 0=完全発光（色そのまま）/ 1=ライトと環境光に完全に従う。
-    // 「1.0 を基準に明暗を掛ける」形なので、明るいワールドでも色味が白飛びしにくい。
+    // _LightInfluence=0 で完全発光、1 でシーン光・環境光（1.0 基準の乗算で白飛びを抑制）
     float3 ambient = ShadeSH9(float4(N, 1.0)) + _AmbientBoost;
     float3 lit     = clamp(_LightColor0.rgb * toon + ambient, 0.25, 1.35);
     return col * lerp(float3(1.0, 1.0, 1.0), lit, _LightInfluence);
 }
 
-// 仕上げ（リム・ハイライト・輪郭線・透け・AA）。AA 幅を呼び出し側が渡す版。
-// 戻り値は straight alpha。
-//   col        : STG_GooBaseColor の結果（呼び出し側で加工済みでもよい）
-//   extraAlpha : 追加で不透明にしたい量（糸の「透ける繊維」など。無ければ 0）
+// 粘液仕上げ（リム・ハイライト・輪郭線・透過・AA）。戻り値は straight alpha。
+// ループ内評価や事前ベイク読取（Cocoon / CocoonDecal / SpiderSilkNet 等）向けに AA 幅を引数で渡す版。
+//   col        : STG_GooBaseColor の結果
+//   extraAlpha : 追加不透明度（内部繊維など、不要時は 0）
 //   d          : 距離場（AA 用）
-//   glossNoise : ハイライトの途切れ用ノイズ 0..1（糸に沿って変化する値）
-//   detail     : 輪郭線・ハイライトの効き 0..1（数 px しかない細糸で 1 未満にする）
-//   aaD        : d の 1px ぶんの変化量（AA 幅）
-//   aaQ        : q の 1px ぶんの変化量
-// ループの中で距離場を作るシェーダー（繭）は fwidth を使えないため、
-// 解析的に求めた AA 幅をこちらへ渡す。
-//   wet        : 濡れ具合 0..1（ツヤと透けの効き）。巣の縦糸（乾いた糸）と横糸（粘液）の
-//                ように、1 つの距離場の中で場所ごとに濡れ具合が違うときに渡す
-//   alphaOnly  : true のときは不透明度だけを求め、リムライトや RGB 補間を省く（深度パス用）
+//   glossNoise : ハイライト途切れ用ノイズ [0, 1]
+//   detail     : 細糸での輪郭線・ハイライト減衰 [0, 1]
+//   aaD / aaQ  : d / q の 1px あたり変化量
+//   wet        : 濡れ度 [0, 1]（部位ごとに粘液感が異なる SpiderWeb 向け）
+//   alphaOnly  : true で不透明度のみ算出（深度パス向け RGB 省略）
 fixed4 STG_GooFinishAAWetEx(float3 col, float extraAlpha, STG_GooSurface s, float d,
                             float3 N, float3 V, float3 L, float glossNoise, float detail,
                             float aaD, float aaQ, float wet, bool alphaOnly)
 {
     wet = saturate(wet);
 
-    // ---- ハイライトの筋（ツヤは不透明度にも効くため alphaOnly でも算出） ----
-    // 丸い断面で反射が最も強い位置 = ハーフベクトル H を断面に投影した位置。
-    // 物理的な位置に _GooGlossOffset で光源側への寄せを足し、アニメ風の
-    // くっきりした帯（smoothstep の段）として描く。
+    // ---- ハイライトの筋（不透明度にも寄与するため alphaOnly でも算出） ----
+    // ハーフベクトル H の断面投影から反射ピークを算出し、_GooGlossOffset で光源側へ寄せる。
+    // 横光時に筋が縁の輪郭線内へ沈むのを防ぐため断面内側 55% へ圧縮。
     float3 H     = normalize(L + V);
     float  hN    = dot(H, N);
     float  hA    = dot(H, s.outW);
     float  peak  = hA / max(length(float2(hN, hA)), 1e-4);          // 外向き側の位置 -1..1
     float  lsd   = dot(L, s.outW);
-    // 物理的な位置そのままだと、光が横から当たると筋が縁の輪郭線に潜って
-    // 見えなくなる。断面の内側 55% までに縮めて、常に面の上に筋を残す。
     float  gw    = _GooGlossWidth;
     peak = clamp(peak + _GooGlossOffset * lsd, -1.0, 1.0) * 0.55;
     float  aaq   = aaQ + 1e-4;
@@ -177,8 +158,7 @@ fixed4 STG_GooFinishAAWetEx(float3 col, float extraAlpha, STG_GooSurface s, floa
     }
 
     // ---- 不透明度 ----
-    // 中心（厚いのに屈折で透けて見える所）ほど透け、縁（斜めに見る所）ほど
-    // 濃くなる＝ゼリー/粘液らしい見え方。ハイライトと輪郭は不透明寄りに。
+    // 中心（core 大）ほど透過し縁ほど濃くする粘液表現。ハイライト・輪郭部は不透明寄り
     float a = _GooOpacity * (1.0 - _GooClarity * wet * s.core);
     a = max(a, saturate(gloss) * _GooOpacity);
     a = lerp(a, max(a, _GooOutlineColor.a * _GooOpacity), ol);
@@ -199,19 +179,16 @@ fixed4 STG_GooFinishAAWet(float3 col, float extraAlpha, STG_GooSurface s, float 
                                 aaD, aaQ, wet, false);
 }
 
-// STG_GooFinishAAWet が返す不透明度の上限（2026-10-14 軽量化。深度だけのパスや近接表示の早い棄却用）。
-//   a = _GooOpacity × (1 − _GooClarity × 濡れ × 厚み)  … 濡れ・厚みは 0..1 なので |1 − _GooClarity| と 1 の大きい方以下
-//   ツヤ（× _GooOpacity）・輪郭線（× _GooOutlineColor.a）・追加の不透明度（extraAlpha × _GooOpacity）で上がる分も含め、
-//   最後の輪郭のぼかし（0..1 倍）で下がるだけなので、|_GooOpacity| × 下の max を超えない。
-//   extraMax: 呼び出し側が渡す extraAlpha の上限（使わないなら 0）
+// STG_GooFinishAAWet が返し得る不透明度の上限値（深度パス・早期棄却用）。
+//   alpha = _GooOpacity * (1 - _GooClarity * wet * core) とツヤ・輪郭・extraMax の max から上界を算出。
+//   extraMax: 呼び出し側が渡す extraAlpha の上限（未使用時は 0）
 float STG_GooAlphaCeiling(float extraMax)
 {
     return abs(_GooOpacity) * max(max(1.0, abs(1.0 - _GooClarity)),
                                   max(abs(_GooOutlineColor.a), abs(extraMax)));
 }
 
-// 濡れ具合は粘液感（_GooAmount）そのまま: ツヤ（ハイライト）と透けは「濡れている度合い」
-// なので、粘液感を下げると一緒に弱まる
+// 濡れ度に _GooAmount を用いる標準版
 fixed4 STG_GooFinishAA(float3 col, float extraAlpha, STG_GooSurface s, float d,
                        float3 N, float3 V, float3 L, float glossNoise, float detail,
                        float aaD, float aaQ)
@@ -220,7 +197,7 @@ fixed4 STG_GooFinishAA(float3 col, float extraAlpha, STG_GooSurface s, float d,
                               aaD, aaQ, _GooAmount);
 }
 
-// 仕上げ（fwidth で AA 幅を求める版。濡れ具合を渡す版）
+// fwidth で AA 幅を算出する版（濡れ度指定あり、ループ外距離場向け）
 fixed4 STG_GooFinishWet(float3 col, float extraAlpha, STG_GooSurface s, float d,
                         float3 N, float3 V, float3 L, float glossNoise, float detail,
                         float aaMax, float wet)
@@ -229,10 +206,7 @@ fixed4 STG_GooFinishWet(float3 col, float extraAlpha, STG_GooSurface s, float d,
                               min(fwidth(d) * 0.6, aaMax), fwidth(s.q), wet);
 }
 
-// 仕上げ（fwidth で AA 幅を求める版。ループの外で距離場を作るシェーダー用）
-//   aaMax : AA 幅の上限（d と同じ単位）。距離場が不連続になり得る形（巣の縦糸の
-//           選択が切り替わる所など）では糸の半径を渡し、fwidth の暴走で糸の外側
-//           まで半透明ににじむのを防ぐ。不要なら十分大きい値を渡す
+// fwidth で AA 幅を算出する版（ループ外距離場向け。aaMax で不連続境界の fwidth 暴走滲みを抑制）
 fixed4 STG_GooFinish(float3 col, float extraAlpha, STG_GooSurface s, float d,
                      float3 N, float3 V, float3 L, float glossNoise, float detail,
                      float aaMax)

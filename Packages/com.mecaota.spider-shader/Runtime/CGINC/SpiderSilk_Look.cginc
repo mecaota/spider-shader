@@ -3,25 +3,19 @@
 
 // ---------------------------------------------------------------------------
 // SpiderSilk_Look.cginc
-// 蜘蛛糸の「質感（Look）」21 個の uniform を、ここ 1 か所でだけ宣言する。
+// 質感（Look）21 項目の uniform 宣言（重複宣言防止のため本ファイルに集約）。
 //
-// SpiderSilk（継承元の蜘蛛糸）/ SpiderWeb / Cocoon /
-// CocoonDecal / SpiderWebDrape（蜘蛛の巣ドレープ）/ SpiderSilkNet（糸の網）の 6 シェーダーが同じ意味で使う値。
-// （繭プロジェクター CocoonProjector は色を描かないので使わない）
-// 巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網のマテリアルには、エディタ拡張が「継承元の蜘蛛糸マテリアル」の
-// 値をそのまま書き写す（実行時の処理は無い。Editor/SpiderSilkLook.cs）。
+// 対象: 全 8 シェーダー（`CocoonProjector` を除く: `SpiderSilk`・`SpiderWeb`・`Cocoon`・
+//       `CocoonMesh`・`CocoonDecal`・`CocoonBodyWrap`・`SpiderWebDrape`・`SpiderSilkNet`）。
+// 継承元 `SpiderSilk` マテリアルの値を、継承先 7 シェーダーのマテリアルへ
+// Editor/SpiderSilkLook.cs が同期・転記する（実行時処理なし）。
 //
-// ※ uniform = マテリアルの値をシェーダーへ渡す変数（Web の CSS 変数のようなもの）。
-//   同じ名前を 2 回宣言するとコンパイルエラーになるので、宣言は必ずここだけ。
-// ★ 一覧の正本は C# の Editor/SpiderSilkLook.cs（SpiderSilkLook.Props）。
-//   1 個足す・消すときは次の 3 か所を一緒に直す:
-//     1. このファイル  2. SpiderSilkLook.cs
-//     3. 対応する全 .shader の Properties（名前・型・範囲・既定値を完全に同じに）
-//   ズレるとシェーダーの読み込み後に Console へ日本語の警告が出る
-//   （メニュー Tools/SpiderShader/質感プロパティの一致チェック でも確認できる）。
+// 正本: Editor/SpiderSilkLook.cs（SpiderSilkLook.Props）。
+// 項目の追加・削除時は (1) 本ファイル (2) SpiderSilkLook.cs (3) 対応全 8 .shader の
+// Properties（名前・型・範囲・既定値）を完全一致させること。
+// 不一致時はシェーダー読込時警告および Tools/SpiderShader/質感プロパティの一致チェック で検出。
 //
-// 読み込み: SpiderCocoon_Common.cginc と SpiderGoo_Shading.cginc から include
-// （include ガードで 1 回だけ有効。.shader 側の include は変えなくてよい）。
+// 読み込み: SpiderCocoon_Common.cginc / SpiderGoo_Shading.cginc（include ガードで 1 回のみ有効）。
 // ---------------------------------------------------------------------------
 
 // ---- 粘液感（全体のつまみ） ----

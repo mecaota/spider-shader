@@ -3,24 +3,9 @@ using UnityEngine;
 using VRC.SDKBase;
 
 /// <summary>
-/// 選んだ複数のボーン区間を 1 つの筒で束ねて巻く（mecaota/CocoonBodyWrap の Bone Bundle モード）
-/// ための UdonSharp スクリプト（見た目のみ。プレイヤーの移動は拘束しない）。
-///
-/// しくみ:
-/// ・2〜4 本のボーン区間（from0〜3 → to0〜3）と位置割合（intervals）から端点を求め、
-///   その中心・向きへ targetRenderer の Transform を合わせて、筒ローカルの端点・半径
-///   （_TS_A0〜3 / _TS_B0〜3）と巻きの進み具合（_WindProgress）を MaterialPropertyBlock で渡す。
-/// ・両前腕〜手（count = 2、to0 = LeftHand、to1 = RightHand）の場合は手のひら〜指先も含めて束ねる。
-///
-/// 使い方:
-/// ・コード不要で使うとき: Bind Owner On Enable を ON にする。
-/// ・別の UdonSharp スクリプトから使うとき:
-///   - SetBundle(player, progress) / SetBundleById(playerId, progress) で対象と進み具合（0〜1）を渡す
-///   - ClearBundle()（または progress <= 0 / player == null の SetBundle）で解除する
-///
-/// 注意:
-/// ・Udon は HumanBodyBones[] 配列をシリアライズできないため、from0〜3 / to0〜3 を個別のフィールドで持つ。
-/// ・VRCShader.PropertyToID は _Udon 接頭辞のプロパティしか扱えないため、文字列キーで MaterialPropertyBlock を更新する。
+/// mecaota/CocoonBodyWrap（Bone Bundle モード）で複数ボーン区間を 1 本の筒に束ねて駆動するコンポーネント（見た目のみ）。
+/// Udon は HumanBodyBones[] をシリアライズできないため個別フィールド（from0〜3 / to0〜3）で保持し、
+/// VRCShader.PropertyToID は _Udon 接頭辞のみ対応のため文字列キーで MaterialPropertyBlock を更新する。
 /// </summary>
 [DefaultExecutionOrder(100)]
 [UdonBehaviourSyncMode(BehaviourSyncMode.None)]

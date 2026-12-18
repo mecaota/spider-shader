@@ -6,25 +6,13 @@ using UnityEditor;
 using UnityEngine;
 
 // =============================================================================
-// SpiderSilkLookAutoSync — 質感の継承を「いつ」同期するかを決める係。
+// SpiderSilkLookAutoSync — 質感の継承を自動同期するスケジューラ。
 //
-//  きっかけ（どれも「同期して」と依頼を積むだけ。実際の処理は 1 フレームに 1 回まとめて行う）:
-//   ・インスペクタで値を変えた（ShaderGUI.ValidateMaterial）
-//   ・Undo に記録される変更（ObjectChangeEvents。プリセット適用やスクリプトも含む）
-//   ・Undo / Redo
-//   ・.mat / シェーダーの取り込み（VCS 更新・外部編集・作成・削除）
-//   ・エディタ起動直後・Play 終了後
-//   ・見回り（2 秒ごと。Undo を通らないスクリプトの書き込み、蜘蛛糸の Variant の親の変更など）
-//
-//  同期しないとき: Play 中（CocoonMaterialTuner が実行時に .mat を書くため）・コンパイル中・
-//  インポート中・質感プロパティの一致チェックに失敗している間。
-//  自動の同期は SetDirty だけで、保存は Ctrl+S / Save Project のとき（明示操作とビルド前は保存する）。
-//  自動の同期で書くのは Assets/ 配下だけ（VPM などで入れた他のパッケージの .mat は書かない）。
-//
-//  安全装置: リンク（継承元）が、そのマテリアル自身で SetSource 以外の方法で外れたり変わったりした
-//  （Revert all overrides・Reset・スクリプトの丸ごと上書きなど）ときは、値を書き換えずに止めて警告する。
-//  止めたマテリアルは、継承元欄で選び直す（SetSource）か、リンクが元に戻る（その操作の Undo）まで止めたまま。
-//  親から継承元を受け継いでいる子は、親（リンクの持ち主）の判定に従う。
+//  ・トリガ: ValidateMaterial / ObjectChangeEvents / Undo・Redo / アセット更新 / Play 終了 / 2 秒間隔の巡回
+//  ・除外: Play 中（実行時処理がマテリアルを書き換える場合があるため）・コンパイル中・インポート中・スキーマ不一致時
+//  ・書き込み対象は Assets/ 配下のみ（SetDirty のみで自動保存しない。明示同期・ビルド前は保存）
+//  ・安全装置: SetSource 以外で _SilkLookLink が変化した場合（Reset / Revert all overrides 等）は
+//    値を保護して同期を停止し、再選択または Undo まで保持する（Variant の子は親の判定に追従）
 // =============================================================================
 [InitializeOnLoad]
 internal static class SpiderSilkLookAutoSync

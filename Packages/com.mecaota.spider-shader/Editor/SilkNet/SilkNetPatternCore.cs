@@ -1,30 +1,21 @@
 // =============================================================================
-// SilkNetPatternCore.cs — 糸の網（mecaota/SpiderSilkNet）の絵柄を作る生成器の本体。
+// SilkNetPatternCore.cs — mecaota/SpiderSilkNet 用の不規則ネット絵柄生成器（純粋 C#）。
 //
-//  ・UnityEngine に依存しない純粋な C#。Unity の Editor（SpiderSilkNetBaker）と、
-//    Unity の外の .NET の焼き出しツール（ノートの proto-net\impl-src）の両方が、このファイルを
-//    そのままコンパイルして使う（同じ種なら、どちらで焼いても画素の値は同じ。PNG の圧縮のバイト列は実行環境で違ってよい）。
-//  ・試作（proto-net\src\NetPatterns.cs、v3）を移したもので、視覚レビュー §10 の直しを入れた。
-//    - 籠目: 角の丸めを膜の量から切り離す（距離を 3.5 画素ぼかして閾値を取り、元の糸と合わせる）。
-//            小さい穴の連なりは埋めずに、間の糸を消して中くらいの穴 1 つにまとめる。
-//            白い面に入る円の半径は 12 画素まで（超える所には穴を開け直す）。
-//    - 張り巣: 板の外へつなぐ綱を縁へ向かって半径 5〜6 まで細らせる。縁の固定点は 5〜6 か所まで。
-//            中くらいの糸（半径 3〜5）を足し、細い筋を 1.3 倍に増やす（半径 1.5〜3）。
-//            結び目の白い面に入る円の半径は 14 画素まで。穴を埋めるのは結び目のまわりの小さい穴だけ。
-//  ・膜（糸の間の水かき）は、既定の膜の量（0.3 = 半径 4.8 画素の閉じ処理）で閉じた形の符号付き距離を
-//    形の画像の G に焼く（修正 2 回目。以前は「穴の太さ」を焼いて閾値で切っていたが、段々の場なので膜のふちが階段になった）。
-//    実行時の _NetFill は、R（糸だけ）と G（膜あり）の距離の間を補間し、焼いた量より多い分は G をずらして足す。
-//  ・引き伸ばし膜は作らない（ユーザーの決定）。
+//  ・UnityEngine 非依存で、Editor（SpiderSilkNetBaker）と外部 .NET CLI ツールで共有でき、
+//    同一シードから再現可能な 2D Array 用テクスチャ群とメタデータ JSON を生成する。
+//  ・生成パターン（NetKind）:
+//    - Cage（籠目）: タイリング可能な網。短い縄・曲線カット・小穴統合・角丸め・過密部開口で構成。
+//    - Web（張り巣）: 板 1 枚で完結する非タイリング網。縁の固定点・結び目からの幹・中細糸・三角開口で構成。
+//    - Drape（ドレープ用の板）: 中央に大きな結び目を 1 つ持つ張り巣の変種。
+//  ・膜（水かき）表現は既定膜量（0.3 / 張り巣 0.16）で閉じた形の符号付き距離を G チャンネルへ焼き、
+//    実行時の _NetFill 補間で段差のない滑らかな縁を保つ（引き伸ばし膜は生成しない）。
 //
-//  データ版 4。画像の中身:
-//    形   (RGB PNG → BC5): R = 糸だけの符号付き距離（糸の内側が負）、G = 既定の膜の量で閉じた形の符号付き距離
-//    補助 (RGBA PNG → BC7): RG = ふちの外向き、B = 糸の半径、A = 糸ごとの乱数
-//    被覆率 (灰色 PNG → R8): 既定の膜の量での糸＋膜の面積（遠景用。ミップの平均で面積が保たれる）
-//  張り巣とドレープ用の板は、縁から 2 画素を必ず穴にする（板の縁で糸や膜がまっすぐ切れて見えないように）。
-//  1 枚 512 角を縦に並べた 1 枚の PNG にし、取り込み設定の「2D Array」（行の数 = 枚数）で配列にする。
-//  上下の扱い: 生成器の画素の行 y は下向きに増える（PNG の一番上が y = 0）。Unity は PNG の一番上の行を v = 1 として
-//  取り込むので、絵柄は上下そのまま見えるが、補助の「ふちの外向き」の y 成分は絵柄の UV（v は上向き）と符号が逆。
-//  読む側（SGS_ReadNetDetail）で y の符号を反転している。
+//  出力形式（512px 角を縦に連結した PNG → 2D Array として取り込み）:
+//    Shape    (RGB PNG → BC5): R = 糸のみの符号付き距離（内側が負）、G = 既定膜量で閉じた形の符号付き距離
+//    Detail   (RGBA PNG → BC7): RG = ふちの外向き法線、B = 糸の半径、A = 糸ごとの乱数
+//    Coverage (Grayscale PNG → R8): 既定膜量での被覆率（ミップ平均で遠景面積を保持）
+//  Web / Drape は外周 2px を必ず穴（0）にして板の縁での切断を防ぐ。
+//  画像座標 y は下向きのため、Detail の外向きベクトル y 成分はシェーダー（SGS_ReadNetDetail）で符号反転して読む。
 // =============================================================================
 using System;
 using System.Collections.Generic;
@@ -84,7 +75,7 @@ namespace Mecaota.SpiderShader.SilkNet
         public static float Smooth(float t) { t = Clamp01(t); return t * t * (3 - 2 * t); }
     }
 
-    // ---------------- 乱数（試作と同じ xorshift。種が同じなら同じ絵柄） ----------------
+    // ---------------- 決定論的 xorshift 乱数（同一シードで同一絵柄） ----------------
     public sealed class NetRng
     {
         ulong s;
@@ -331,7 +322,7 @@ namespace Mecaota.SpiderShader.SilkNet
         public const float FillMax = 16f;         // _NetFill = 1 のときの膜の半径（画素）
 
         // G（膜あり）を焼く膜の量。マテリアルの _NetBakeRange.y と合わせる（インスペクタが JSON の closedFill から入れる）。
-        // 張り巣は 0.16（0.3 で閉じると、混んだ所の三角の穴が丸められて小さい丸の並び = 細胞に見えた）
+        // 張り巣は 0.16（0.3 で閉じると密な三角穴が丸められて細胞状に見えるため）
         public const float BakedFill = 0.30f;
         public static float DefaultFill(NetKind k) => k == NetKind.Web ? 0.16f : BakedFill;
         // 板の縁で必ず穴にする幅（画素）
@@ -374,7 +365,7 @@ namespace Mecaota.SpiderShader.SilkNet
             }
         }
 
-        // 修正 2 回目の籠目用の縄: 筒を 1 周するたがに見えないよう、短く（幅の 30〜45%）、向きをばらし、よく曲げる
+        // 籠目用の短い縄: 筒を一周する輪に見えないよう、幅の 30〜45% に抑えて向きを散らし強く曲げる
         static void AddShortRopes(float[] m, float[] rope, int n, NetRng g, int count, float r, bool wrap, List<List<V3>> rec)
         {
             for (int i = 0; i < count; i++)
@@ -468,8 +459,8 @@ namespace Mecaota.SpiderShader.SilkNet
             int i0 = g.I(10, path.Count - len - 9);
             if (edgeMargin > 0f)
             {
-                // v4 直し: 板の縁の近くで束を作ると、入れ子の弧が縁で切れて等高線のような縞に見える。
-                // 区間全体が縁から edgeMargin 以上離れる位置を探し、無ければ束を作らない
+                // 板の縁付近で束を作ると入れ子の弧が縁で切れて等高線状の縞に見えるため、
+                // 区間全体が縁から edgeMargin 以上離れる位置のみ生成する
                 bool found = false;
                 for (int t = 0; t < 40 && !found; t++)
                 {
@@ -518,7 +509,7 @@ namespace Mecaota.SpiderShader.SilkNet
             }
         }
 
-        // ---- v4: 小さい穴の連なりを、間の糸を消して 1 つの穴にまとめる ----
+        // ---- 小さい穴の連なりを、間の糸（縄を除く）を消して 1 つの穴にまとめる ----
         // 最大の穴の ratio 倍以下の穴を「小さい穴」とし、隙間 gap 画素以内でつながる組が 3 個以上なら、
         // 組の穴を半径 closeR の閉じ処理でつなぎ、間の糸（縄は除く）を消す。
         static float[] MergeSmallRuns(float[] m, float[] rope, int n, bool wrap, float ratio, int gap, float closeR, out int merged)
@@ -599,7 +590,7 @@ namespace Mecaota.SpiderShader.SilkNet
             return o;
         }
 
-        // ---- v4: 角の丸め（膜の量とは別）。距離を sigma でぼかして閾値を取り、元の糸と合わせる ----
+        // ---- 角の丸め（膜の量とは独立）。距離を sigma でぼかして閾値を取り元の糸と合成 ----
         static float[] RoundCorners(float[] m, int n, bool wrap, float sigma)
         {
             var sd = NetDt.Blur(NetDt.Sdf(m, n, wrap), n, sigma, wrap);
@@ -608,7 +599,7 @@ namespace Mecaota.SpiderShader.SilkNet
             return o;
         }
 
-        // ---- v4: 白い面に入る円の半径を maxR までにする。超える所の中心に豆形の穴を開け直す ----
+        // ---- 白い面に入る円の半径を maxR までにする。超える所の中心に穴を開け直す ----
         // 穴は「糸のふちから wall 画素より内側」だけを削るので、まわりには wall 画素の糸が残る。縄は残す。
         // wedge = true（張り巣）: 豆形ではなく、塊の長い向きに沿った細長い三角の穴にする。丸い穴が並ぶと
         //   泡や細胞（蓮コラ）に見えるため。さらに、互いに clusterR 以内の穴は maxPerCluster 個までにし、
@@ -721,13 +712,12 @@ namespace Mecaota.SpiderShader.SilkNet
             var res = new NetPatternResult { Kind = NetKind.Cage, Seed = seed };
             var g = new NetRng(seed);
             const bool wrap = true;
-            // v3 の既定値: 縄 4 本・半径 4.25、普通の糸 2.5、細い筋 1.5、穴の差し渡しの上限 80、
-            // 通り抜ける確率 0.72、束 3、細い筋 70 本、裂け目 15、点の除去 14.5
+            // 籠目の基本パラメータ: 縄・通常糸・細筋の太さと最大穴径・交差通過率・束・細筋本数・最小穴径
             int ropes = 4; float rRope = 4.25f, rNorm = 2.5f, rFine = 1.5f, holeMax = 80f, pPass = 0.72f;
             int bundlesN = 3, fineN = 70; float slit = 15f, minHole = 14.5f;
             var m = new float[n * n]; var rope = new float[n * n];
             var rec = new List<List<V3>>();
-            // 修正 2 回目: 長い横向きの縄（筒のたがに見えた）をやめ、短い縄を 8 本にする
+            // 筒の輪に見えないよう短い縄を 8 本配置
             ropes = 8;
             AddShortRopes(m, rope, n, g, ropes, rRope, wrap, rec);
             int cuts = 0, seedsAdded = 0;
@@ -746,7 +736,7 @@ namespace Mecaota.SpiderShader.SilkNet
                         float phi = rr0 < 0.45f ? h.angle + g.R(-0.3f, 0.3f) : rr0 < 0.7f ? h.angle + 1.5708f + g.R(-0.4f, 0.4f) : g.R(0, M.PI);
                         float off = g.R(-0.28f, 0.28f) * h.eqd;
                         float cx = h.cx + M.Cos(phi + 1.5708f) * off, cy = h.cy + M.Sin(phi + 1.5708f) * off;
-                        // 修正 2 回目: たわみを強め（長さ 128 画素 = 幅の 1/4 で 40〜60 度向きが変わる）、まっすぐ長く進む糸を作らない
+                        // たわみを強め（長さ 128 画素で 40〜60 度曲げる）、まっすぐ長く進む糸を作らない
                         if (Cut(m, n, g, cx, cy, phi, g.Sign() * g.R(0.0055f, 0.008f), 260f, pPass, rNorm, wrap, rec, ends)) { cuts++; done = true; }
                     }
                     // 切れなかった大きい穴（短い縄にしたので、糸まで 260 画素より遠い所がある）には、
@@ -762,7 +752,7 @@ namespace Mecaota.SpiderShader.SilkNet
                 }
             }
             FineCross(m, n, g, 24f, fineN, rFine, wrap, rec);
-            // 修正 2 回目: 縦横比 3 を超える細長い穴は、真ん中に橋を 1 本渡して 2 つに分ける
+            // 縦横比 3 を超える細長い穴は、中央に橋を 1 本渡して 2 つに分割
             int bridges = 0;
             for (int round = 0; round < 4; round++)
             {
@@ -780,7 +770,7 @@ namespace Mecaota.SpiderShader.SilkNet
                 Bundle(m, n, g, path, path[0].Z, rFine, slit, g.I(1, 3), wrap);
                 bundles++;
             }
-            // ---- v4 の直し ----
+            // ---- 穴統合・角丸め・過密部開口 ----
             m = MergeSmallRuns(m, rope, n, wrap, 0.3f, 14, 8f, out int merged);
             m = FillHoles(m, n, wrap, h => h.eqd < minHole);
             m = RoundCorners(m, n, wrap, 3.5f);
@@ -795,8 +785,8 @@ namespace Mecaota.SpiderShader.SilkNet
         }
 
         // ========== 張り巣（板 1 枚、つながらない） ==========
-        // drape = true: ドレープ用の板（修正 2 回目）。真ん中に大きい結び目を 1 つ置き、そこから太い幹（1.5〜2 倍）を出す。
-        //   結び目のまわりの股に膜を多めに付け、細い筋は半分にする。縁へは細らせる
+        // drape = true: ドレープ用の板。中央に大きい結び目を 1 つ置き太い幹を出して、
+        // 結び目周辺の股に膜を多めに付与し、細い筋は半分にして縁へ向けて細らせる
         public static NetPatternResult Web(int n, int seed, bool drape = false)
         {
             var res = new NetPatternResult { Kind = drape ? NetKind.Drape : NetKind.Web, Seed = seed };
@@ -804,14 +794,14 @@ namespace Mecaota.SpiderShader.SilkNet
             const bool wrap = false;
             int K = 12;
             float rRoot = 12f, rMidBase = 2.0f, rF = 1.5f;
-            int fineN = drape ? 32 : 65;    // v4: 50 → 65（1.3 倍）。ドレープ用は半分
-            int mediumN = 15;               // 修正 2 回目: 中くらいの糸 10 → 15 本（1.5 倍）
-            // v4 直し: 張り巣の平行な束（両端で幹へ戻る細い 2 本）は、輪郭線と陰の帯が付くと入れ子の弧の縞（等高線）に見えたので作らない。
-            // 細長い穴の並びは、細い筋と中くらいの糸の間に自然にできる
-            // 修正 2 回目: 板の中で先がとがって終わる糸（ひげ）は、とげに見えたので作らない
+            int fineN = drape ? 32 : 65;    // ドレープ用は半分
+            int mediumN = 15;               // 中くらいの糸の本数
+            // 平行な束（両端で幹へ戻る細い 2 本）は、輪郭線と陰の帯で等高線状の縞に見えるため作らない
+            // （細長い穴の並びは細い筋と中くらいの糸の間に自然に形成する）
+            // 板の中で先がとがって終わる糸（ひげ）は、とげに見えるため作らない
             int bundlesN = 0, whiskers = 0, hubs = drape ? 1 : 2;
             float hubR = 55f;
-            float tetherEdgeR = 5.5f;       // v4: 綱は縁で半径 5.5
+            float tetherEdgeR = 5.5f;       // 縁での綱の半径
             var m = new float[n * n];
             // 固定点: 4 辺に不規則に。1〜2 辺は飛ばす
             var ts = new List<float>();
@@ -830,11 +820,11 @@ namespace Mecaota.SpiderShader.SilkNet
                     case 2: pos = new V2(n - 1 - u, n - 1); inw = new V2(0, -1); break;
                     default: pos = new V2(0, n - 1 - u); inw = new V2(1, 0); break;
                 }
-                // v4: 縁から 6〜15% 内へずらす（綱が縁へ向かって細る長さを取る）
+                // 縁から 6〜15% 内側へずらし、綱が縁へ向かって細る長さを確保
                 pos += inw * (g.R(0.06f, 0.15f) * n);
                 anchors.Add((pos, inw, e));
             }
-            // v4: 縁の固定点は 5〜6 か所まで（多い分は種で選んで外す）
+            // 縁の固定点は 5〜6 か所までに制限
             int maxEdge = g.I(5, 7);
             while (anchors.Count > maxEdge) anchors.RemoveAt(g.I(0, anchors.Count));
             var hubPos = new List<V2>();
@@ -843,7 +833,7 @@ namespace Mecaota.SpiderShader.SilkNet
                 var hp = drape ? new V2(g.R(0.46f, 0.54f) * n, g.R(0.46f, 0.54f) * n) : new V2(g.R(0.3f, 0.7f) * n, g.R(0.3f, 0.7f) * n);
                 hubPos.Add(hp); anchors.Add((hp, V2.UnitX, -1));
             }
-            // 綱: 固定点から板の外（取り付け先）へ。v4: 縁で半径 5.5 まで細らせ、ときどき細い 2 本に分ける
+            // 綱: 固定点から板の外へ伸ばし、縁で半径 5.5 まで細らせつつ確率で細い 2 本に分岐
             int tethers = 0;
             foreach (var a in anchors)
             {
@@ -926,7 +916,7 @@ namespace Mecaota.SpiderShader.SilkNet
                     var pts = new List<V3>();
                     int N = Math.Max(20, (int)len);
                     float wob1 = g.R(0, 6.28f), wobA = g.R(0.5f, 2.2f);
-                    float rMid = rMidBase * g.R(1f, 1.4f);   // v4: 筋ごとに中ほどの太さをばらす
+                    float rMid = rMidBase * g.R(1f, 1.4f);   // 筋ごとに中ほどの太さをばらつかせる
                     float arcLen = 0;
                     var raw = new List<V2>();
                     for (int i = 0; i <= N; i++)
@@ -956,7 +946,7 @@ namespace Mecaota.SpiderShader.SilkNet
                     prim.Add(pts); strands++;
                 }
             }
-            // v4: 中くらいの糸（半径 3〜5）。幹どうしを長めにつなぎ、端は少し細らせる
+            // 中くらいの糸（半径 3〜4.5）。幹どうしを長めにつなぎ、端は少し細らせる
             int mediums = 0;
             for (int tries = 0; tries < 4000 && mediums < mediumN; tries++)
             {
@@ -967,7 +957,7 @@ namespace Mecaota.SpiderShader.SilkNet
                 float d = new V2(pa.X - pb.X, pa.Y - pb.Y).Length();
                 if (d < 90 || d > 300) continue;
                 var nv = new V2(-(pb.Y - pa.Y) / d, (pb.X - pa.X) / d);
-                float sagM = d * g.Sign() * g.R(0.06f, 0.16f);   // 修正 2 回目: たるみ（弧）を必ず付ける
+                float sagM = d * g.Sign() * g.R(0.06f, 0.16f);   // たるみ（弧）を必ず付与
                 float rM = g.R(3f, 4.5f);
                 var pts = new List<V3>();
                 for (int i = 0; i <= (int)d; i++)
@@ -981,15 +971,14 @@ namespace Mecaota.SpiderShader.SilkNet
                 prim.Add(pts);
                 mediums++;
             }
-            // 細い筋: 異なる幹どうしを不規則につなぐ。v4: 半径 1.5〜3
+            // 細い筋: 異なる幹どうしを不規則につなぐ（半径 1.5〜3）
             int made = 0;
             for (int tries = 0; tries < 10000 && made < fineN; tries++)
             {
                 var A = prim[g.I(0, prim.Count)]; var B = prim[g.I(0, prim.Count)];
                 if (A == B) continue;
                 var pa = A[g.I((int)(A.Count * 0.2f), (int)(A.Count * 0.85f) + 1)]; var pb = B[g.I((int)(B.Count * 0.2f), (int)(B.Count * 0.85f) + 1)];
-                // 半分は結び目のまわりに集める。v4: 結び目のまわりで見つからないまま 5000 回試したら、この条件を外す
-                // （試作では条件を満たせないと本数が止まり、細い筋が 8 本ほどしか引けない板があった）
+                // 半分は結び目周囲に集めるが、5000 回試して満たせない場合は条件を外して本数を確保
                 if (hubPos.Count > 0 && made % 2 == 0 && tries < 5000)
                 {
                     var hp = hubPos[g.I(0, hubPos.Count)];
@@ -1015,13 +1004,13 @@ namespace Mecaota.SpiderShader.SilkNet
             for (int b = 0; b < bundlesN && longs.Count > 0; b++)
             {
                 var path = longs[g.I(0, longs.Count)];
-                // v4 直し: 束は 2 本（裂け目 1 つ）にし、縁から 70 画素以上離す（入れ子の弧の縞を作らない）
+                // 束は 2 本（裂け目 1 つ）にし、縁から 70 画素以上離して等高線状の縞を防ぐ
                 Bundle(m, n, g, path, rMidBase, rF, 10f, 2, false, true, 70f);
                 bundles++;
             }
             // ひげ（先のとがった自由端）
             int freeEnds = 0;
-            int nWhisk = whiskers > 0 ? whiskers + (g.F() < 0.5f ? 1 : 0) : 0;   // 修正 2 回目: ひげ 0 本なら 1 本も足さない
+            int nWhisk = whiskers > 0 ? whiskers + (g.F() < 0.5f ? 1 : 0) : 0;   // ひげ 0 本時は追加しない
             for (int w = 0, tries = 0; w < nWhisk && tries < 400; tries++)
             {
                 var A = prim[g.I(0, prim.Count)];
@@ -1050,19 +1039,19 @@ namespace Mecaota.SpiderShader.SilkNet
                 NetRast.Stamp(m, n, pts, false);
                 freeEnds++; w++;
             }
-            // ---- v4 の直し ----
+            // ---- 穴の整理と角の丸め ----
             // 穴を埋めるのは、点のような穴（差し渡し 6 未満）と、結び目のまわりの差し渡し 20 未満の穴だけ
             m = FillHoles(m, n, wrap, h =>
             {
                 if (h.eqd < 6f) return true;
-                // 修正 2 回目: 丸に近い小さい穴（差し渡し 16 未満、縦横比 2.2 未満）は、膜で丸められると細胞の並びに見えるので埋める。
+                // 丸に近い小穴（差し渡し 16 未満、縦横比 2.2 未満）は膜で丸まると細胞状に見えるため埋める。
                 // 糸の間の細長い三角は残す
                 if (h.eqd < 16f && h.major < 2.2f * h.minor) return true;
                 if (h.eqd >= 20f) return false;
                 foreach (var hp in hubPos) if (new V2(h.cx - hp.X, h.cy - hp.Y).Length() < hubR * 1.3f) return true;
                 return false;
             });
-            // v4 直し: 結び目の穴は細長い三角にし、1 つの結び目（半径 70 画素）に 3 個まで（修正 2 回目で 2 → 3）
+            // 結び目の穴は細長い三角にし、1 つの結び目（半径 70 画素）につき最大 3 個まで
             if (drape)
             {
                 // ドレープ用: 結び目の白い塊と、まわりの股の膜（半径 110 画素の中だけ角を大きく丸める）
@@ -1074,7 +1063,7 @@ namespace Mecaota.SpiderShader.SilkNet
                         if (new V2(x - hp.X, y - hp.Y).Length() < 110f) m[y * n + x] = rounded[y * n + x];
             }
             // 結び目の白い面は半径 14 画素まで（ドレープ用は大きい結び目を残すので 26 画素まで）
-            // 修正 2 回目: 穴の角を丸めてから開け直し、開け直した穴の直角の角も小さく丸める
+            // 穴の角を丸めてから開け直し、開け直した穴の角も軽く丸める
             m = RoundCorners(m, n, wrap, 2f);
             m = CarveDeep(m, null, n, wrap, g, drape ? 26f : 14f, 3f, out int carved, true, 70f, 3);
             m = RoundCorners(m, n, wrap, 1.0f);
@@ -1290,7 +1279,7 @@ namespace Mecaota.SpiderShader.SilkNet
             return slices;
         }
 
-        // 既定の種（焼き直しで同じ絵柄を作る）。張り巣は種 39 と同じ程度に読める板を選んだ（IMPL-NOTES 参照）
+        // 既定のシード値（籠目・張り巣・ドレープ用）
         public static readonly int[] DefaultCageSeeds = { 21, 26 };
         public static readonly int[] DefaultWebSeeds = { 55, 54, 53 };
         public static readonly int[] DefaultDrapeSeeds = { 46, 53 };

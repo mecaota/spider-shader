@@ -11,7 +11,7 @@ Udon スクリプトが毎フレーム渡すプレイヤーのボーン座標か
 - [繭デカール（CocoonDecal）](CocoonDecal.md)と異なり、**深度テクスチャやリアルタイムライトの影、Projector を必要としません**。体の表面に密着するシルエットを頂点変形で直接作るため、他のオブジェクトや隣のプレイヤーに糸がにじみません。
 - 立ち姿では体表の起伏に沿って密着し、座り・伏せ・倒れなど立ち姿から外れた姿勢では、体の 17 か所を包む丸みのある袋へなめらかに移行します。
 - 1 つのシェーダーで **Body Wrap（近景）**・**Body Wrap Far（遠景 LOD）**・**Bone Bundle（手足などの束ね巻き）** の 3 モードを切り替えられます。
-- 質感（色・ツヤ・陰影・トゥーン・リム）は [蜘蛛糸（SpiderSilk）](SpiderSilk.md) から[継承](CommonFeatures.md#質感の継承)でき、通常（Body Wrap / Far）ではインスペクタで調整した Look / Shape の見た目がそのまま反映されます（Bone Bundle モードのみ、視線・光源による追加の艶陰影が加わります。駆動スクリプトはボーン座標と進み具合・裾補正だけを渡します）。
+- 質感（色・ツヤ・陰影・トゥーン・リム）は [蜘蛛糸（SpiderSilk）](SpiderSilk.md) から[継承](CommonFeatures.md#質感の継承)できます。Body Wrap と Body Wrap Far ではインスペクタで調整した Look / Shape の見た目がそのまま反映され、Bone Bundle モードのみ視線・光源による艶陰影が追加されます。駆動スクリプトが渡すのはボーン座標・巻きの進み具合・裾補正だけです。
 - 対応環境: Unity Built-in Render Pipeline。VRChat の Udon（UdonSharp）と組み合わせて使います。見た目専用の演出であり、プレイヤーの移動拘束は行いません。
 
 ## 3 つのモード
@@ -28,15 +28,17 @@ Udon スクリプトが毎フレーム渡すプレイヤーのボーン座標か
 
 ### 全身を包む繭（Body Wrap）を試す（コード不要）
 
-1. 同梱の Body Wrap 用プレハブ `Runtime/CocoonBodyWrap/Prefabs/CocoonBodyWrap.prefab`（近景/遠景 LOD 設定済み）をシーンに置きます（または空の GameObject に `MeshFilter`・`MeshRenderer`・`SpiderCocoonBodyWrapDriver` を付け、同梱の `Meshes/CocoonBodyWrapNear` と `Materials/CocoonBodyWrap` を入れます）。
+1. 同梱の Body Wrap 用プレハブ `Runtime/CocoonBodyWrap/Prefabs/CocoonBodyWrap.prefab`（近景/遠景 LOD 設定済み）をシーンに置きます。
+   - 手動で組む場合は、空の GameObject に `MeshFilter`・`MeshRenderer`・`SpiderCocoonBodyWrapDriver` を付け、同梱の `Meshes/CocoonBodyWrapNear` と `Materials/CocoonBodyWrap` を設定します。
 2. `SpiderCocoonBodyWrapDriver` の **Wrap Owner On Enable** を ON にします。
 3. プレハブではなく手動で構成し、遠近の LOD 切り替えも使う場合は、**Target Filter**・**Near Mesh**・**Far Mesh**・**Near Material**・**Far Material** を設定します。
-4. Renderer の **Batching Static** とマテリアルの **Enable GPU Instancing** は **OFF** のままにします。
+4. Renderer の **Batching Static** とマテリアルの **Enable GPU Instancing** が **OFF** になっていることを確認します。
 5. Play または Build & Test で確認すると、GameObject の持ち主に自動で繭が巻き付きます。
 
 ### 両手首などを束ねて巻く（Bone Bundle）を試す（コード不要）
 
-1. 同梱の Bone Bundle 用プレハブ `Runtime/CocoonBodyWrap/Prefabs/CocoonBoneBundle.prefab` をシーンに置きます（または空の GameObject に `MeshFilter`・`MeshRenderer`・`SpiderCocoonBoneBundleDriver` を付け、`Meshes/CocoonBoneBundle` と `Materials/CocoonBoneBundle` を入れます）。
+1. 同梱の Bone Bundle 用プレハブ `Runtime/CocoonBodyWrap/Prefabs/CocoonBoneBundle.prefab` をシーンに置きます。
+   - 手動で組む場合は、空の GameObject に `MeshFilter`・`MeshRenderer`・`SpiderCocoonBoneBundleDriver` を付け、`Meshes/CocoonBoneBundle` と `Materials/CocoonBoneBundle` を設定します。
 2. `SpiderCocoonBoneBundleDriver` の **Bind Owner On Enable** を ON にします。
 3. 既定では両前腕〜両手（`LeftLowerArm → LeftHand` と `RightLowerArm → RightHand`）を束ねます。別の部位を束ねたいときは `Count`（2〜4）と `From 0〜3` / `To 0〜3`、`Intervals` を変更します。
 
@@ -56,10 +58,10 @@ Udon スクリプトが毎フレーム渡すプレイヤーのボーン座標か
    - **裾の広がり補正（`_Hem`）**: スカートなどの広がりに合わせて裾を広げる場合、`_Hem`（`x` = 裾の半径、`y` = 骨盤からの高さ）を渡します。`_Hem.x` が `0.215` 以下では無効、`0.265` で完全に効きます。
 3. **Bone Bundle（`TS_BundleHullVertex` / `TS_BundleShade`）**:
    - 2〜4 本のボーン区間を `intervals` で切り出し、すべてのボーン区間を包む中心位置と向きに `targetRenderer.transform` を合わせ、各端点を**筒ローカル座標**（`_TS_A0〜3` / `_TS_B0〜3`）として渡します。
-   - 両手が対象のとき（`count == 2`、`to0 == LeftHand`、`to1 == RightHand`）は手のひら・指先のボーンも拾って残り 2 枠（`_TS_A2/B2`, `_TS_A3/B3`）へ入れ、手首から先までまとめて包みます。
+   - 両手が対象のとき（`count == 2`、`to0 == LeftHand`、`to1 == RightHand`）は手のひら・指先のボーンも取得して残り 2 枠（`_TS_A2/B2`・`_TS_A3/B3`）へ入れ、手首から先までまとめて包みます。
    - シェーダー側では 4 組（計 8 点）を水平 8 方向の支持平面で包む単一ハル（下極丸め付き）を作り、`TS_BundleShade` で螺旋の粘液帯＋下地＋ほつれ＋パール艶を描きます。
 4. **巻きアニメ（`_WindEnable` / `_WindProgress`）**:
-   - `_WindEnable` が ON のとき、`_WindProgress`（0〜1）に応じて下から上へ糸と粘液の帯が巻き上がります（シェーダー単体の既定は OFF、同梱マテリアル 3 種では ON）。
+   - `_WindEnable` が ON のときは `_WindProgress`（0〜1）に応じて下から上へ糸と粘液の帯が巻き上がります。シェーダー単体の既定は OFF で、同梱マテリアル 3 種では ON にしています。
 
 ---
 
@@ -164,11 +166,11 @@ Udon スクリプトが毎フレーム渡すプレイヤーのボーン座標か
 | 粘液の形・膜・細部 | `_GooThick`・`_GooFlat`・`_GooWebFill`・`_GooFiberMix` など | 粘液の帯の丸みや平たさ、糸の間の膜、繊維の筋を調整する |
 | 巻きアニメ | `_WindEnable`・`_WindProgress` | `_WindEnable` を ON（シェーダー既定は OFF、同梱マテリアルは ON）にすると `_WindProgress`（0〜1）に応じて巻き上がる（通常は駆動スクリプトが `_WindProgress` を渡す） |
 | レンダーステート | `_GlueStencilRef`（既定 0）・`_GlueStencilReadMask`（既定 208） | 視界ジャック（128）・蜘蛛糸の芯（64）・蜘蛛の体（16）を避けて描画するためのステンシル設定。繭プロジェクターと組むときは 32 / 240 にする |
-| 詳細設定 | Render Queue（既定 `Transparent+5` = 3005）・Enable GPU Instancing | 本シェーダーは `MaterialPropertyBlock` とオブジェクト空間座標を使うため、GPU Instancing は OFF のままにする |
+| 詳細設定 | Render Queue（既定 `Transparent+5` = 3005）・Enable GPU Instancing | `#pragma multi_compile_instancing` は含まれるが、ボーン座標を `MaterialPropertyBlock` で渡す処理やオブジェクト空間座標がバッチ化と競合するため OFF のままにする |
 
 ## 注意・制約
 
-- **Batching Static と GPU Instancing は必ず OFF** にしてください。オブジェクト空間で頂点を計算するため、静的バッチングや GPU Instancing が有効だと変形が壊れます（シェーダーにも `DisableBatching = True` を指定しています）。
+- **Batching Static と Enable GPU Instancing は必ず OFF** にしてください。シェーダーには `#pragma multi_compile_instancing` と `DisableBatching = True` が指定されています。ただし、駆動スクリプトがボーン座標を `MaterialPropertyBlock` で渡す仕組みや `DisableBatching` 前提のオブジェクト空間座標は GPU Instancing のバッチ処理と競合するため、有効にすると変形が崩れます。
 - **`_WrapHeight` が 0 のまま描画しない**: 値が渡る前に Renderer を有効にすると頂点が NaN になります。必ず駆動スクリプトの制御下で表示してください（`Hide When Cleared` は ON のまま推奨）。
 - **専用メッシュの Bounds**: 崩れた姿勢や束ね巻きでは元の単位円柱より大きく広がるため、バウンズを十分に広げた同梱メッシュを使ってください（画面端で消えるのを防ぎます）。
 - **対象退室時の自動解除**: 駆動中のプレイヤーが退室すると、両スクリプトとも `OnPlayerLeft` で自動的に表示を解除します。

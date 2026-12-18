@@ -3,12 +3,11 @@
 
 // ---------------------------------------------------------------------------
 // SpiderCocoon_Common.cginc
-// 全 uniform 宣言・appdata/v2f 構造体・共通定数。
-// UnityCG.cginc / Lighting.cginc は .shader 側で先に include しておくこと。
+// 全共通 uniform 宣言・appdata/v2f 構造体・共通定数・VR/揺れユーティリティ。
+// 前提 include: UnityCG.cginc / Lighting.cginc
 // ---------------------------------------------------------------------------
 
-// レイヤーループのコンパイル時上限（_LayerCount のスライダー最大値と一致させる）。
-// 固定上限にしておくとドライバが「無限ループでない」と保証でき移植性が高い。
+// レイヤーループのコンパイル時上限（_LayerCount 上限と一致。ドライバのループ上限保証向け）
 #define SC_MAX_LAYERS 8
 #define SC_HALF_PI    1.5707963267948966
 
@@ -24,20 +23,17 @@ float  _WindingCount;         // 円周方向に巻く本数 W。シーム維持
 float  _ThreadDensity;        // 巻き数の倍率（_WindingCount に乗算してから丸め）
 float  _FiberAngle;           // 基準の糸の角度（度）。0=軸に平行、±で傾く（連続値）
 
-// ---- 質感（トゥーン・リム・粘液の色と光沢。5 シェーダー共通） ------------
-// 宣言は SpiderSilk_Look.cginc の 1 か所だけ。巣・繭・繭デカールはこの値を
-// 「継承元の蜘蛛糸マテリアル」から受け継ぐ（Editor/SpiderSilkLook.cs）。
+// ---- 質感（トゥーン・リム・粘液の色と光沢。CocoonProjector を除く全 8 シェーダー共通） ----
+// 宣言は SpiderSilk_Look.cginc のみ。SpiderSilk を継承元とし、他 7 シェーダーは
+// Editor/SpiderSilkLook.cs 経由で同期。
 #include "SpiderSilk_Look.cginc"
 
-// ---- 乾いた糸モード（SpiderSilk の _GOO_ON オフ）専用の陰影 --------
-float4 _ShadowColor;          // 影部の着色（質感の継承はしない）
+// ---- 乾いた糸モード（SpiderSilk の _GOO_ON オフ）専用の影色 --------
+float4 _ShadowColor;          // 影部の着色（質感継承の対象外）
 
-// ---- 粘液の「形」: 複数のシェーダーが同じ名前で使うが、単位・意味はシェーダーごとに違う
-// 例: _GooBeadFreq は 蜘蛛糸=uv.x 1 あたり / 巣=UV 1 あたり / 繭=糸方向 UV 1 あたり。
-// 単位が違うので質感の継承はしない（各マテリアルの値をそのまま使う）。
-// 同じ名前を 2 回宣言するとコンパイルエラーになるため、ここで 1 回だけ宣言する
-// （使わないシェーダーではコンパイラが削るのでコストは無い）。
-// 各シェーダーでの意味は SpiderThread_Goo.cginc / SpiderCocoon_Goo.cginc / SpiderWeb.shader のコメント。
+// ---- 粘液の「形」（同名 uniform をシェーダー間で共用。単位・意味は各シェーダーで異なる） ----
+// 単位が異なるため質感継承の対象外。重複宣言回避のためここで一括宣言（未使用シェーダーでは最適化除去）。
+// 各シェーダーでの意味は SpiderThread_Goo.cginc / SpiderCocoon_Goo.cginc / SpiderWeb_Core.cginc を参照。
 float  _GooThick;
 float  _GooBeads;
 float  _GooBeadFreq;
@@ -100,16 +96,15 @@ struct v2f
     UNITY_VERTEX_OUTPUT_STEREO
 };
 
-// VRChat ミラー検出（ミラーは投影行列に斜行成分が入る）
+// VRChat ミラー検出（投影行列の斜行成分で判定）
 bool SC_IsInMirror()
 {
     return unity_CameraProjection[2][0] != 0.0f || unity_CameraProjection[2][1] != 0.0f;
 }
 
-// VRの「中央（両目の中点）」カメラ位置。
-// _WorldSpaceCameraPos はステレオ時に目ごとの位置へ差し替わるため、
-// 内/外のような二値判定に使うと、境界付近で左目だけ発火するなど
-// 左右の表示が食い違う。二値判定には必ずこちらを使う。
+// VR 両目の中点（モノラル基準カメラ位置）。
+// ステレオ描画時は _WorldSpaceCameraPos が片目位置となるため、境界付近の二値判定が
+// 左右で食い違うのを防ぐ用途では本関数を使用。
 float3 SC_MonoCameraPos()
 {
 #if defined(USING_STEREO_MATRICES)
@@ -119,31 +114,24 @@ float3 SC_MonoCameraPos()
 #endif
 }
 
-// 揺れの実効振幅。振幅×波数（＝変位の空間勾配）が大きすぎるとドメインの
-// 歪みが折り返り、糸が鏡像状に複製されたり太さが爆発したりする。
-// 勾配が約0.5（太さ変動2倍以内）に収まるよう、波数に応じて振幅をクランプ。
-// wrapY モードでは波数が round() で整数化され大きくなり得るため（例:
-// 1.6→2）、未丸め値と丸め値の大きい方＝実効波数で勾配を見積もる。
-// 既定値（Amount 0.012 × Waves 2）ではクランプに掛からない。
+// 揺れの実効振幅。振幅×波数（変位勾配）過大による UV ドメイン折り返し（鏡像複製・太さ破綻）を防ぐため
+// 勾配約 0.5 以内へ波数に応じてクランプ。wrapY 時は round(_SwayAnimWaves) との大きい方で実効波数を評価。
 float SC_SwayAmp()
 {
     float wEff = max(max(_SwayAnimWaves, round(_SwayAnimWaves)), 1.0);
     return min(_SwayAnimAmount, 0.058 / wEff);
 }
 
-// 揺れアニメの変位。距離場を評価する UV ドメインそのものを時間で歪ませる。
-// パターン全体が一緒に連続変形するため、糸同士の接続は構造的に切れない。
-//   coord : 位相に使う元の UV
-//   wrapY : uv.y が円周（0 と 1 が同じ線）のメッシュなら true。
-//           y 方向の波数を整数に丸め、継ぎ目でも揺れを連続にする
-// 戻り値: UV から差し引く変位（呼び出し側で端の固定重みを掛けること）
+// 揺れアニメの UV 変位（距離場評価ドメインを時間歪曲するため糸の接続は切れない）。
+//   coord : 基準 UV
+//   wrapY : uv.y が円周シーム（0=1）なら true（y 波数を整数丸めしてシーム連続化）
+// 戻り値: UV 減算用変位（呼び出し側で端固定重みを乗算）。
 float2 SC_SwayOffset(float2 coord, bool wrapY)
 {
     if (_SwayAnimEnable < 0.5) return float2(0.0, 0.0);
     float tt = _Time.y * _SwayAnimSpeed;
     float wx = _SwayAnimWaves * UNITY_TWO_PI;
-    // 波数が 0 に丸まった場合は y 方向に均一な揺れになる（定数変位も
-    // 円周シームで自明に連続なので下限は設けない＝スライダーの 0 と一致）
+    // 波数が 0 へ丸まる場合は y 均一変位（定数シフトはシーム連続のため下限なし）
     float wy = wrapY ? round(_SwayAnimWaves) * UNITY_TWO_PI : wx;
     // 周期比をずらした2つの波を重ね、「同じ動きの繰り返し」感を消す
     float2 d;

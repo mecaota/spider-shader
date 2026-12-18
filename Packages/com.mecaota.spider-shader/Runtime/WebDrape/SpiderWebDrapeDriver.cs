@@ -3,34 +3,9 @@ using UnityEngine;
 using VRC.SDKBase;
 
 /// <summary>
-/// 網（mecaota/SpiderWeb・mecaota/SpiderWebDrape。マテリアルの「体に覆いかぶさる変形」を ON）を
-/// プレイヤーの体にかぶせる駆動役（見た目のみ。プレイヤーの移動は拘束しない）。
-///
-/// シェーダー（CGINC/SpiderWeb_Drape.cginc）は「体の形」と「網の位置・向き」を受け取って頂点を動かすだけなので、
-/// このスクリプトが毎フレーム次の値を MaterialPropertyBlock で渡す:
-/// ・体の形: 骨の位置から作ったカプセル（線分＋半径）最大 17 本（_DrapeCapA / _DrapeCapB / _DrapeCount）
-/// ・網: 中心と半径（_DrapeCenter）、飛んできた向きとかぶさり具合（_DrapeDir）、上の基準（_DrapeUp）
-/// ・床: 腰から真下へ Raycast した面（_DrapeFloor）
-/// ・姿勢追従（followPose）: かぶさった瞬間のカプセルを基準に残し、今のカプセル（_DrapeCurA/B）と
-///   基準 → 今 の剛体変換（_DrapeSkinX/Y/Z）を渡す。網は体と一緒に動き、滑らない
-/// ・上から降る網: _DrapeFall で落下の高さ・垂れ具合を渡す
-///
-/// 使い方（別の UdonSharp スクリプトから。どれも呼んだクライアントの見た目だけを変える）:
-/// ・DrapeThrown(playerId, direction)  横から投げた網。direction は網が進む向き（体へ向かう向き）
-/// ・DrapeFromAbove(playerId)          頭の上から降ってくる網
-/// ・SetAnchorDistance(m)              壁などに貼り付いた網（体からこの距離より離れた所は動かない）。0 で解除
-/// ・SetPlane(point, normal)           体からはみ出た網を、床の代わりにこの平面（壁など）の手前に寝かせる。normal は網がある側
-///                                     上から降る網では、上向きの平面（normal.y が 0.5 より大きい）だけを使い、それ以外は床のまま
-/// ・ClearPlane()                      平面をやめて床に戻す
-/// ・Release()                         網を外す
-/// 別のスクリプトから呼ばずに使うときは「Drape Owner On Enable」を ON にする（GameObject が有効な間、持ち主に上から降る網をかぶせる。持ち主が替わったら、新しい持ち主にかぶせ直す）。
-/// 体の形だけを使うシェーダーには「Capsules Only」を ON にする（カプセルと _DrapeCenter 以外の値を渡さない）。
-/// 全員に同じ網を見せたいときは、同期しているスクリプト（捕獲の判定など）から全員のクライアントで呼ぶ。
-///
-/// 注意:
-/// ・網の頂点の位置は UV だけから決まる（Transform は描画範囲を決めるだけ）。WebPlane など 1 枚の平面メッシュ専用
-/// ・網の Renderer は Batching Static と GPU Instancing を OFF にする
-/// ・配列 uniform は最初に渡した長さで固定されるので、常に MaxCapsules 要素の配列を渡す
+/// mecaota/SpiderWeb・mecaota/SpiderWebDrape（_DrapeEnable ON）に体のカプセル群・床面・姿勢追従データを渡す駆動コンポーネント（見た目のみ）。
+/// 頂点位置は UV から計算されるため WebPlane 等の単一平面メッシュ専用。Renderer の Batching Static と GPU Instancing は無効必須。
+/// シェーダー側の配列 uniform 長は初回設定時に固定されるため、常に MaxCapsules 要素の配列を渡す。
 /// </summary>
 [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
 public class SpiderWebDrapeDriver : UdonSharpBehaviour

@@ -1,16 +1,11 @@
 // =============================================================================
-// 蜘蛛の巣ドレープ（粘液シート）の形だけを評価する Editor 専用コード。
-// 蜘蛛糸（SpiderSilk）の粘液モードの距離場 STG_GooField（束＋穴の空いた膜）を、
-// 帯としてすき間なく並べる。格子にも網にもせず、蜘蛛糸の見た目をそのまま使う。
-// 出力の形式は SGS_Pattern（距離・半径 / 向き・補助・光沢ノイズ）。
+// SpiderGooSheet_BakeSource.cginc — 蜘蛛の巣ドレープ用粘液シートの焼き込み評価（Editor 専用）
 //
-// 座標：
-//   q        : メッシュ UV の中心を原点にした座標（UV 単位）
-//   a / b    : 帯に沿った方向 / 横切る方向の座標（UV 単位、_SheetRotation の向き）
-//   帯の中   : x = a × _SheetAlongScale（蜘蛛糸の uv.x と同じ「メートル」に揃える）
-//              y = 帯の幅を 0..1 にした座標（蜘蛛糸の uv.y と同じ）
-//   STG_GooField の距離は帯の幅が 1 なので、帯の幅（UV）を掛けて UV 単位へ戻す。
-// 変更時は SpiderGooSheetBaker.GeneratorVersion も更新する。
+// 座標変換:
+//   q = uv - 0.5 を _SheetRotation 基底 (dirA, dirB) へ射影し (a, b) を得る。
+//   帯座標: x = a * _SheetAlongScale (+ 帯・シード位相), y = frac(b / _SheetBandWidth)。
+//   STG_GooField の出力距離は帯幅 = 1 単位のため _SheetBandWidth を乗じて UV 単位へ戻す。
+// 仕様変更時は Editor/SpiderGooSheetBaker.cs の GeneratorVersion も更新すること。
 // =============================================================================
 #ifndef SPIDER_GOO_SHEET_BAKE_SOURCE_INCLUDED
 #define SPIDER_GOO_SHEET_BAKE_SOURCE_INCLUDED
@@ -46,20 +41,19 @@ SGS_Pattern SGS_Evaluate(float2 uv)
     float b = dot(q, dirB);
     float band = max(_SheetBandWidth, 1e-4);
     float alongMul = max(_SheetAlongScale, 0.05);
-    // 帯を横切る向きに、幅 band ですき間なく積む。帯ごとに模様の位相をずらす
-    //（蜘蛛糸のトレイルごとの乱数と同じ考え方）。
+    // 帯を幅 band で密に並べ、帯ごとに x 位相をオフセット
     float i = floor(b / band);
     float y = b / band - i;
     float x = a * alongMul + i * 61.7 + _Seed * 7.1;
     float d, r;
     float2 g;
-    // 帯の中の縦横比：x 1 あたりの長さ (1/alongMul UV) ÷ y 1 あたりの長さ (band UV)
+    // 帯内の縦横比: (x 1 あたり 1/alongMul UV) / (y 1 あたり band UV)
     STG_GooField(float2(x, y), 1.0 / (alongMul * band), 0.0, d, g, r);
 
     SGS_Pattern p;
     p.d = d * band;
     p.radius = max(r * band, 1e-5);
-    // 帯の座標（x=沿う, y=横切る）の向きを UV 平面へ戻す
+    // 帯座標系の勾配をメッシュ UV 平面へ逆変換
     float2 gg = g.x * dirA + g.y * dirB;
     p.direction = (dot(gg, gg) > 1e-8) ? normalize(gg) : dirB;
     p.spokeness = 1.0;

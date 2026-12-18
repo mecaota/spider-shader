@@ -5,14 +5,15 @@ using UnityEditor;
 using UnityEngine;
 
 // =============================================================================
-// 質感の継承まわりの「きっかけ」とメニュー。
-//  ・.mat の取り込み・削除・移動 → 一覧（SpiderSilkLookIndex）にその分だけ反映する。
-//    蜘蛛シェーダー・cginc なら一覧を作り直し、一致チェックもやり直す。
-//  ・継承元（蜘蛛糸マテリアル）を削除しようとしたら、継承しているマテリアルを Console に出す
-//    （削除は止めない。継承先は値をそのまま保ち、「継承元が見つかりません」と警告する）。
-//    ※ 自動処理（MCP など）を止めないよう、モーダルダイアログは出さない。
-//  ・メニュー: 同期 / 親と同じ値の上書きの掃除。
-//  ・VRChat のアップロード前に全体を同期して保存する（VRChat SDK があるときだけ）。
+// 質感の継承まわりのイベントフックとメニュー。
+//  ・.mat の取り込み・削除・移動 → SpiderSilkLookIndex を差分更新。
+//    対象シェーダー（SpiderSilk と継承先 7 種: SpiderWeb / Cocoon / CocoonMesh /
+//    CocoonDecal / CocoonBodyWrap / SpiderWebDrape / SpiderSilkNet）または .cginc の
+//    変更時はインデックス再構築と整合チェックを実行。
+//  ・継承元（SpiderSilk）削除時は、自動処理を止めないようダイアログを出さず
+//    継承先一覧を Console に警告出力（値は保持しリンク切れ状態に移行）。
+//  ・メニュー: 全体同期 / Material Variant の冗長オーバーライド掃除。
+//  ・VRChat SDK 導入時はアップロード前に全体を同期して保存。
 // =============================================================================
 internal sealed class SpiderSilkLookAssetPostprocessor : AssetPostprocessor
 {

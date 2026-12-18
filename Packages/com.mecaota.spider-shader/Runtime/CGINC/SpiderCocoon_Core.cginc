@@ -3,8 +3,8 @@
 
 // ---------------------------------------------------------------------------
 // SpiderCocoon_Core.cginc
-// 繭・袋繭シェーダーの共通 include スタック（標準順序）。
-// CGINC/ 内の他ヘッダに先立って UnityCG / Lighting と粘液の帯一式を読み込む。
+// 繭系シェーダー（Cocoon / CocoonMesh / CocoonBodyWrap）共通の標準 include スタック。
+// UnityCG / Lighting に続き、共通基盤から粘液の帯までを依存順に読み込む。
 // ---------------------------------------------------------------------------
 #include "UnityCG.cginc"
 #include "Lighting.cginc"

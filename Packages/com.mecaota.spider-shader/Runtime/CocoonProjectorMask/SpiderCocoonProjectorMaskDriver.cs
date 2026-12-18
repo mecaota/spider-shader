@@ -3,36 +3,10 @@ using UnityEngine;
 using VRC.SDKBase;
 
 /// <summary>
-/// 繭プロジェクター（mecaota/CocoonProjector）を動かす役。繭デカール（CocoonDecal）を、
-/// 捕まった人のアバターにだけ描かせる（床・壁・隣に立つ人には繭が出ない）。
-///
-/// しくみ:
-/// ・Projector は「投影範囲に入ったアバターを、マスクのマテリアルでもう一度描く」部品。マスクのシェーダーは
-///   描き直す相手が捕まった本人かどうかを、相手のメッシュの原点と本人の骨の位置を比べて決める。
-/// ・このスクリプトは毎フレーム、本人の足元・腰・頭・胸・両手・両足の位置をマスクのマテリアルに渡し
-///   （_OwnerRoot / _OwnerHips / _OwnerPt0〜5）、Projector を本人の頭の上へ動かして真下へ向ける。
-/// ・誰も捕まっていない間は Projector の GameObject を無効にする（描き直しの負荷をなくす）。
-/// ・繭はいつも体全体に付ける。部位を選ぶ機能（bones・SetBones など）は 2026-10-25 に外した
-///   （手足は大きく動くので、骨から作る部位の範囲から外れて、繭が切れたりはみ出したりするため）。
-/// ・繭デカールの「太さをそろえる」（_EvenGirth）と組むとき（2026-10-25）: cocoonRenderer に繭デカールの箱を入れると、
-///   骨から「体の一番太い所の太さの筒」（体の軸に沿った下端・上端と、軸から一番遠くまで張り出した所までの半径）を
-///   毎フレーム計算し、その Renderer の MaterialPropertyBlock に渡す（_EvenGirthA / _EvenGirthB）。
-///   腕を下ろして立っていれば、一番太い所は腕の外側になる。衣装のふくらみは骨からは分からないので、
-///   繭デカールの「そろえた繭の太さの足し引き」で調整する。
-/// ・捕まった本人の視界（2026-10-25）: cocoonRenderer を入れると、繭デカールの視界ジャックを捕まった本人の画面だけで出し、
-///   形を「実際の繭の内側」にする（ownerInsideView）。本人の頭の位置を _JackHead で渡すと、繭デカールは目の周りに
-///   体の繭と同じ模様の小さな内壁を描き、体を見下ろす向きは開けて、体に張り付いた繭を見せる（太さをそろえているときは
-///   その筒の内側の面）。箱に頭を入れて覗き込んだ他の人の画面には出さない（画面全体の重い描画も走らない）。
-///
-/// 使い方（別の UdonSharp スクリプトから。どれも呼んだクライアントの見た目だけを変える）:
-/// ・SetOwner(playerId)  この人のアバターにだけ繭を描かせる
-/// ・ClearOwner()        やめる（Projector を無効にする）
-/// 全員に同じ見え方をさせたいときは、捕獲を同期しているスクリプトから全員のクライアントで呼ぶ。
-///
-/// 注意:
-/// ・Projector コンポーネントの設定（Orthographic・大きさ・Ignore Layers）は Udon から変えられないので、
-///   シーンで設定しておく（docs/CocoonProjector.md の「セットアップ」）
-/// ・マスクのマテリアルは Projector 1 つにつき 1 つ（共有すると全員が同じ人として扱われる）
+/// 繭プロジェクター（mecaota/CocoonProjector）を駆動し、対象プレイヤーのアバターのみに CocoonDecal を描画させる。
+/// cocoonRenderer 指定時は _EvenGirthA/B（体格に揃えた筒）および _JackHead（捕獲本人の視界ジャック）も計算・転送する。
+/// Projector 設定（Orthographic・サイズ・Ignore Layers）は Udon から変更不可のためシーン側で事前設定し、
+/// マスク用マテリアルは対象判定が競合しないよう Projector ごとに個別インスタンスを割り当てる。
 /// </summary>
 [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
 public class SpiderCocoonProjectorMaskDriver : UdonSharpBehaviour
@@ -113,7 +87,7 @@ public class SpiderCocoonProjectorMaskDriver : UdonSharpBehaviour
 
     // ================= 外から呼ぶ =================
 
-    // playerId の人のアバターにだけ繭を描かせる
+    /// <summary>指定 playerId のアバターを対象に設定し Projector を有効化する。</summary>
     public void SetOwner(int playerId)
     {
         EnsureInit();
@@ -121,7 +95,7 @@ public class SpiderCocoonProjectorMaskDriver : UdonSharpBehaviour
         SetProjector(playerId > 0);
     }
 
-    // やめる。マスクの値を「誰でもない」に戻し、Projector を無効にする
+    /// <summary>対象を解除し、マスク値・Girth・視界ジャックを初期状態に戻して Projector を無効化する。</summary>
     public void ClearOwner()
     {
         EnsureInit();
@@ -139,7 +113,7 @@ public class SpiderCocoonProjectorMaskDriver : UdonSharpBehaviour
         SetProjector(false);
     }
 
-    // 今の対象の playerId（いなければ 0）
+    /// <summary>現在の対象プレイヤー ID を返す（未設定時は 0）。</summary>
     public int GetOwnerId()
     {
         return _ownerId;
@@ -198,12 +172,9 @@ public class SpiderCocoonProjectorMaskDriver : UdonSharpBehaviour
         return new Vector4(v.x, v.y, v.z, radius);
     }
 
-    // ---- 太さをそろえる筒（繭デカールの _EvenGirthA / _EvenGirthB） ----
-    // 体を骨と骨を結ぶ円柱（大人の体の目安の太さ）の集まりと考え、体の軸（腰 → 頭）に沿って一番下の骨から一番上の骨まで、
-    // 軸から一番遠くまで張り出した所（骨 + 円柱の太さ）までを含む筒を作る。
-    // 上下の端は骨の位置で止める（太さを足さない）。上端は頭のてっぺん、下端は足の裏。
-    // 円柱の太さは大人の体（腰〜首 0.45 m）の目安を、その人の腰〜首の長さで伸び縮みさせる。
-    // 筒の端の丸みと糸の厚みは繭デカールが足す。骨が足りず筒が作れないときは「渡していない」にする（繭デカールは箱の円柱を筒にする）
+    // ---- 太さをそろえる筒（_EvenGirthA / _EvenGirthB） ----
+    // 骨を結ぶ各部位の円柱（大人の目安太さを腰〜首長でスケーリング）から外接筒を算出する。
+    // 上下端は骨位置で止め、丸みと糸の厚みはシェーダー側で加算する。骨不足時は w=0 として無効化する
     private void WriteGirth(VRCPlayerApi p)
     {
         Vector3 hips = p.GetBonePosition(HumanBodyBones.Hips);
@@ -365,7 +336,7 @@ public class SpiderCocoonProjectorMaskDriver : UdonSharpBehaviour
         cocoonRenderer.SetPropertyBlock(_jackBlock);
     }
 
-    // 骨の位置が取れているか（GetBonePosition は骨が無いとゼロを返す）
+    // GetBonePosition が未存在ボーンでゼロを返す仕様への判定
     private bool Valid(Vector3 v)
     {
         return v.sqrMagnitude >= 1e-8f;

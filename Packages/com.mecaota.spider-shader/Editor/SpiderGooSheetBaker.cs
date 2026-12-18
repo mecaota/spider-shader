@@ -170,8 +170,7 @@ public static class SpiderGooSheetBaker
         importer.userData = JsonUtility.ToJson(info);
         EditorUtility.SetDirty(importer);
         AssetDatabase.WriteImportSettingsIfDirty(shapePath);
-        // .metaへ書くだけでは取り込み済みの設定が古いまま残り、次のスクリプト再読み込み後に
-        // userDataが空に戻って「焼き直してください」と出た（2026-10-08）。書いた直後に取り込み直す。
+        // .meta 書換だけではメモリ上のインポート設定が古いまま残りリロード後に userData が失われるため、直後に再インポートする。
         AssetDatabase.ImportAsset(shapePath, ImportAssetOptions.ForceUpdate);
     }
 
