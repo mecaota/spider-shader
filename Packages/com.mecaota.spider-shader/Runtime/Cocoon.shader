@@ -242,11 +242,10 @@ Shader "mecaota/Cocoon"
 
                 if (!SC_VisionJackActive()) discard;
 
-                fixed4 col = SC_VisionJackWallShade(i.worldDir,
-                                              _VisionJackRadius * _JackRadius,
-                                              _VisionJackHeight * _JackStretch,
-                                              outDepth);
-                clip(col.a - SC_JACK_DEPTH_SOLID_ALPHA);
+                if (!SC_VisionJackWallSolid(i.worldDir,
+                                            _VisionJackRadius * _JackRadius,
+                                            _VisionJackHeight * _JackStretch,
+                                            outDepth)) discard;
                 return 0;
             }
             ENDCG

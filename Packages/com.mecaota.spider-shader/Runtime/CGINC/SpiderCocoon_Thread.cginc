@@ -43,7 +43,7 @@ float SC_ThreadWidthMul(float idxMod, float seed, float fuzzCoord)
 }
 
 // fuzzCoord: Fuzz（糸長方向の太さうねり）ノイズに使う「糸に沿った座標」。
-// 通常はそのまま p.x を渡せばよい（ラッパー SC_EvalFiber がそうしている）。
+// 通常はそのまま p.x を渡せばよい。
 // 円周がラップする座標系（デカール等）では、シームで連続する折返し座標を
 // 呼び出し側で作って渡すことで、継ぎ目の太さ段差を防げる。
 //
@@ -89,15 +89,6 @@ float SC_EvalFiberEx(float2 uv, float cx, float cy, float2 posOffset,
     outSigned = clamp(s / hw, -1.0, 1.0);
     outRim    = saturate(dt / hw);
     return alpha;
-}
-
-// 従来シグネチャのラッパー（fuzz 座標 = p.x、巡回周期 = cy。メッシュ版はこちらで十分）
-float SC_EvalFiber(float2 uv, float cx, float cy, float2 posOffset,
-                   float seed, float thickMul, float2 aaUV,
-                   out float outSigned, out float outRim)
-{
-    return SC_EvalFiberEx(uv, cx, cy, posOffset, seed, thickMul, aaUV,
-                          uv.x + posOffset.x, cy, outSigned, outRim);
 }
 
 #endif // SPIDERCOCOON_THREAD_INCLUDED

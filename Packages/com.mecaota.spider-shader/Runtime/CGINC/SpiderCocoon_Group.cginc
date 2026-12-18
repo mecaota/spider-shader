@@ -28,7 +28,6 @@
 // ---- CocoonGroupLinker が MaterialPropertyBlock で渡す（Properties には書かない） ----
 float  _GroupRole;      // 0 = 単独 / 1 = 代表（まとめて描く）/ -1 = 代表に任せて描かない
 float4 _GroupCylA;      // 巻き座標の軸: xyz = 軸が通る点（world）, w = 仲間全員を包む半径（m）
-float4 _GroupCylB;      // xyz = 軸方向 × 半分の高さ（world）
 float4 _GroupBoxHalf;   // 代表の箱を広げた半サイズ（オブジェクト空間。仲間全員を包む大きさ）
 
 // 仲間それぞれの円筒（代表のときだけ使う。描く範囲はこれらの和）

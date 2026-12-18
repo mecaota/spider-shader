@@ -47,7 +47,7 @@ float _WindProgress;
 // 中身は SpiderCocoon_Sheet.cginc（_WindEnable を使うので本ファイルより後に置く。ここは予告だけ）
 fixed4 SC_ShadeSheetAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N,
                                       float3 colX, float3 colY, float edge01,
-                                      bool earlyStop, float stopAlpha);
+                                      bool earlyStop, float stopAlpha, bool alphaOnly);
 #endif
 
 // 層 li の角度シアー（1 周で何本ぶん帯が進むか）。層の並びは線対称: 0, +1, -1, +2, -2 ...
@@ -101,7 +101,7 @@ float SCG_HalfWidth(float idxMod, float seed, float fuzzCoord,
 //   reverseLayers: true で層を逆の順に重ねる（最初の層がいちばん手前）。筒の内壁を内側から見るとき用
 fixed4 SC_CompositeGooUnclippedStopEx(float2 uv, float3 N, float3 T, float3 B, float3 worldPos,
                        float2 aaUV, bool snapCx, bool foldFuzz, bool flatColor, float edge01,
-                       bool earlyStop, float stopAlpha, bool reverseLayers)
+                       bool earlyStop, float stopAlpha, bool reverseLayers, bool alphaOnly)
 {
     float3 L = STG_GooLightDir();
     float3 V = normalize(_WorldSpaceCameraPos - worldPos);
@@ -226,39 +226,46 @@ fixed4 SC_CompositeGooUnclippedStopEx(float2 uv, float3 N, float3 T, float3 B, f
         float  aaL = abs(cx) * aaUV.x + abs(cy) * aaUV.y + 1e-5;  // t の 1px 変化量
 
         // ---- 下の層への影: この帯の縁のすぐ外側（下の帯の上）を暗くする ----
-        float shW    = max(rl * 0.6, aaL * 1.5);
-        float shadow = (1.0 - smoothstep(0.0, shW, d)) * smoothstep(-aaL, aaL, d);
-        accRGB = lerp(accRGB, accRGB * _GooShadowColor.rgb, shadow * _GooOverlapShadow);
+        if (!alphaOnly)
+        {
+            float shW    = max(rl * 0.6, aaL * 1.5);
+            float shadow = (1.0 - smoothstep(0.0, shW, d)) * smoothstep(-aaL, aaL, d);
+            accRGB = lerp(accRGB, accRGB * _GooShadowColor.rgb, shadow * _GooOverlapShadow);
+        }
 
         // ---- この帯を塗る（蜘蛛糸・蜘蛛の巣と共通の塗り） ----
         STG_GooSurface gs = STG_GooProfileW(d, rl, oL, N);
-        // 平たい帯: 断面の法線は縁の近くだけ曲げる（中央は面の向きのまま）
-        float qn = saturate((gs.q - _GooFlat) / max(1.0 - _GooFlat, 1e-3));
-        gs.Nt = normalize(N * sqrt(saturate(1.0 - qn * qn)) + oL * qn);
-
         float aaQ    = min(aaL / max(rl, 1e-4), 1.0);
         float detail = saturate(1.6 - aaQ * 2.5);               // 数 px の細い帯では輪郭線・ツヤを弱める
-        float3 col   = flatColor ? _GooColor.rgb : STG_GooBaseColor(gs, N, L);
+        float3 col   = 0.0;
+        if (!alphaOnly)
+        {
+            // 平たい帯: 断面の法線は縁の近くだけ曲げる（中央は面の向きのまま）
+            float qn = saturate((gs.q - _GooFlat) / max(1.0 - _GooFlat, 1e-3));
+            gs.Nt = normalize(N * sqrt(saturate(1.0 - qn * qn)) + oL * qn);
 
-        // 帯の中の筋（繊維）: 帯を横切る位置 0..1 を本数で刻み、帯に沿って少し揺らす
-        float fa    = clamp(s / max(hw, 1e-4), -1.0, 1.0) * 0.5 + 0.5;
-        fa += 0.12 * (SC_ValueNoise1(fuzzX * 9.0 + idM * 3.1 + seed) - 0.5);
-        float nL    = max(round(_GooFiberLines), 1.0);
-        float fg    = frac(fa * nL + SC_Hash11(idM + seed * 0.37) * 0.5);
-        // 筋の中心（fg=0/1）からの距離 0..1。筋の太さは刻み幅の 14%
-        float lineD = 1.0 - abs(fg - 0.5) * 2.0;
-        float aaF   = aaL / max(hw, 1e-4) * nL + 1e-4;          // lineD の 1px 変化量
-        float fiber = 1.0 - smoothstep(0.14 - aaF, 0.14 + aaF, lineD);
-        fiber *= _GooFiberMix * hl * gs.core * detail;
-        col = lerp(col, col * _GooShadowColor.rgb, fiber);
+            col = flatColor ? _GooColor.rgb : STG_GooBaseColor(gs, N, L);
+
+            // 帯の中の筋（繊維）: 帯を横切る位置 0..1 を本数で刻み、帯に沿って少し揺らす
+            float fa    = clamp(s / max(hw, 1e-4), -1.0, 1.0) * 0.5 + 0.5;
+            fa += 0.12 * (SC_ValueNoise1(fuzzX * 9.0 + idM * 3.1 + seed) - 0.5);
+            float nL    = max(round(_GooFiberLines), 1.0);
+            float fg    = frac(fa * nL + SC_Hash11(idM + seed * 0.37) * 0.5);
+            // 筋の中心（fg=0/1）からの距離 0..1。筋の太さは刻み幅の 14%
+            float lineD = 1.0 - abs(fg - 0.5) * 2.0;
+            float aaF   = aaL / max(hw, 1e-4) * nL + 1e-4;          // lineD の 1px 変化量
+            float fiber = 1.0 - smoothstep(0.14 - aaF, 0.14 + aaF, lineD);
+            fiber *= _GooFiberMix * hl * gs.core * detail;
+            col = lerp(col, col * _GooShadowColor.rgb, fiber);
+        }
 
         float  gn = SC_ValueNoise1(fuzzX * _GooBeadFreq * 0.6 + idM * 1.7 + 3.3);
         // AA 幅は帯の半幅で上限を切る（UV の継ぎ目などで微分が暴走しても外へにじまない）
-        fixed4 c  = STG_GooFinishAA(col, 0.0, gs, d, N, V, L, gn, detail,
-                                    min(aaL * 0.6, rl), aaQ);
+        fixed4 c  = STG_GooFinishAAWetEx(col, 0.0, gs, d, N, V, L, gn, detail,
+                                         min(aaL * 0.6, rl), aaQ, _GooAmount, alphaOnly);
 
         // ---- 奥→手前へ over 合成（事前乗算） ----
-        accRGB = c.rgb * c.a + accRGB * (1.0 - c.a);
+        if (!alphaOnly) accRGB = c.rgb * c.a + accRGB * (1.0 - c.a);
         accA   = c.a         + accA   * (1.0 - c.a);
 
         // 深度パス: もう芯（stopAlpha 以上）と決まったので、残りの層は見ない
@@ -266,15 +273,15 @@ fixed4 SC_CompositeGooUnclippedStopEx(float2 uv, float3 N, float3 T, float3 B, f
     }
 
     // Blend SrcAlpha で α が再度掛かるため割り戻す（縁が暗く沈むのを防ぐ）
-    return fixed4(accRGB / max(accA, 1e-4), accA);
+    return alphaOnly ? fixed4(0.0, 0.0, 0.0, accA) : fixed4(accRGB / max(accA, 1e-4), accA);
 }
 
 fixed4 SC_CompositeGooUnclippedStop(float2 uv, float3 N, float3 T, float3 B, float3 worldPos,
                        float2 aaUV, bool snapCx, bool foldFuzz, bool flatColor, float edge01,
-                       bool earlyStop, float stopAlpha)
+                       bool earlyStop, float stopAlpha, bool alphaOnly)
 {
     return SC_CompositeGooUnclippedStopEx(uv, N, T, B, worldPos, aaUV, snapCx, foldFuzz, flatColor, edge01,
-                                          earlyStop, stopAlpha, false);
+                                          earlyStop, stopAlpha, false, alphaOnly);
 }
 
 // 従来どおり全層を合成する版（色を使うパスはこちら）
@@ -282,7 +289,7 @@ fixed4 SC_CompositeGooUnclipped(float2 uv, float3 N, float3 T, float3 B, float3 
                        float2 aaUV, bool snapCx, bool foldFuzz, bool flatColor, float edge01)
 {
     return SC_CompositeGooUnclippedStop(uv, N, T, B, worldPos, aaUV, snapCx, foldFuzz, flatColor, edge01,
-                                        false, 2.0);
+                                        false, 2.0, false);
 }
 
 // Keep the existing discard behaviour for single-surface callers. Group caps
@@ -331,7 +338,7 @@ float3 SC_CylRadialNormal(float3 lp)
 // （内向きの N から T を求めると幾何としては正しい向きになるが、外側と見た目が食い違う）
 fixed4 SC_ShadeCocoonBandsCore(float3 localPos, float3 worldPos, float3 N, float3 tangentN,
                           float3 colX, float3 colY, float edge01, bool earlyStop, float stopAlpha,
-                          bool reverseLayers)
+                          bool reverseLayers, bool alphaOnly)
 {
     float ang = atan2(localPos.z, localPos.x);
     // 横リング: uv.x=円周(糸が走る方向), uv.y=軸(巻き数 cy が並ぶ方向)
@@ -354,13 +361,14 @@ fixed4 SC_ShadeCocoonBandsCore(float3 localPos, float3 worldPos, float3 N, float
     // 円筒マッピング版: uv.x=円周（ラップ）のため角度は整数スナップ（snapCx=true）、
     // 糸に沿った座標は折返しあり、通常ライティング。
     return SC_CompositeGooUnclippedStopEx(uv, N, T, B, worldPos, aaUV, true, true, false, edge01,
-                                          earlyStop, stopAlpha, reverseLayers);
+                                          earlyStop, stopAlpha, reverseLayers, alphaOnly);
 }
 
 fixed4 SC_ShadeCocoonBandsAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N,
-                          float3 colX, float3 colY, float edge01, bool earlyStop, float stopAlpha)
+                          float3 colX, float3 colY, float edge01, bool earlyStop, float stopAlpha,
+                          bool alphaOnly)
 {
-    return SC_ShadeCocoonBandsCore(localPos, worldPos, N, N, colX, colY, edge01, earlyStop, stopAlpha, false);
+    return SC_ShadeCocoonBandsCore(localPos, worldPos, N, N, colX, colY, edge01, earlyStop, stopAlpha, false, alphaOnly);
 }
 
 // 筒の内壁を内側から見たときの帯。outerN は外向きの径方向の法線。
@@ -371,15 +379,9 @@ fixed4 SC_ShadeCocoonInnerAtEx(float3 localPos, float3 worldPos, float3 outerN,
                           float3 colX, float3 colY, float edge01)
 {
     fixed4 c = SC_ShadeCocoonBandsCore(localPos, worldPos, -outerN, outerN, colX, colY, edge01,
-                                       false, 2.0, true);
+                                       false, 2.0, true, false);
     if (c.a <= 0.001) discard;
     return c;
-}
-
-fixed4 SC_ShadeCocoonBandsAtExUnclipped(float3 localPos, float3 worldPos, float3 N,
-                          float3 colX, float3 colY, float edge01)
-{
-    return SC_ShadeCocoonBandsAtExUnclippedStop(localPos, worldPos, N, colX, colY, edge01, false, 2.0);
 }
 
 // 表面の模様を選んで塗る。SC_COCOON_SHEET_STYLE を define したシェーダー（デカール）だけ、
@@ -387,19 +389,20 @@ fixed4 SC_ShadeCocoonBandsAtExUnclipped(float3 localPos, float3 worldPos, float3
 // キーワードが無いマテリアルは従来の繭の帯。
 // （earlyStop / stopAlpha は SC_CompositeGooUnclippedStop を参照。色を使うパスは false）
 fixed4 SC_ShadeCocoonAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N,
-                          float3 colX, float3 colY, float edge01, bool earlyStop, float stopAlpha)
+                          float3 colX, float3 colY, float edge01, bool earlyStop, float stopAlpha,
+                          bool alphaOnly)
 {
 #if defined(SC_COCOON_SHEET_STYLE) && defined(SC_SURFACE_NET)
-    return SC_ShadeSheetAtExUnclippedStop(localPos, worldPos, N, colX, colY, edge01, earlyStop, stopAlpha);
+    return SC_ShadeSheetAtExUnclippedStop(localPos, worldPos, N, colX, colY, edge01, earlyStop, stopAlpha, alphaOnly);
 #else
-    return SC_ShadeCocoonBandsAtExUnclippedStop(localPos, worldPos, N, colX, colY, edge01, earlyStop, stopAlpha);
+    return SC_ShadeCocoonBandsAtExUnclippedStop(localPos, worldPos, N, colX, colY, edge01, earlyStop, stopAlpha, alphaOnly);
 #endif
 }
 
 fixed4 SC_ShadeCocoonAtExUnclipped(float3 localPos, float3 worldPos, float3 N,
                           float3 colX, float3 colY, float edge01)
 {
-    return SC_ShadeCocoonAtExUnclippedStop(localPos, worldPos, N, colX, colY, edge01, false, 2.0);
+    return SC_ShadeCocoonAtExUnclippedStop(localPos, worldPos, N, colX, colY, edge01, false, 2.0, false);
 }
 
 fixed4 SC_ShadeCocoonAtEx(float3 localPos, float3 worldPos, float3 N,
@@ -425,7 +428,7 @@ float SC_CocoonAlphaAt(float3 localPos, float3 worldPos, float3 N, float solidAl
 {
     float3 colX = float3(unity_ObjectToWorld._m00, unity_ObjectToWorld._m10, unity_ObjectToWorld._m20);
     float3 colY = float3(unity_ObjectToWorld._m01, unity_ObjectToWorld._m11, unity_ObjectToWorld._m21);
-    return SC_ShadeCocoonAtExUnclippedStop(localPos, worldPos, N, colX, colY, 1.0, true, solidAlpha + 1e-5).a;
+    return SC_ShadeCocoonAtExUnclippedStop(localPos, worldPos, N, colX, colY, 1.0, true, solidAlpha + 1e-5, true).a;
 }
 
 #endif // SPIDERCOCOON_GOO_INCLUDED

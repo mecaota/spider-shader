@@ -59,6 +59,18 @@ bool SC_VisionJackActive()
     return SC_VisionJackActiveEx(_VisionJackRadius, _VisionJackHeight);
 }
 
+// ワールド点 wp の実深度（Zバッファ値）を求める。カメラの真横〜後ろ（clipPos.w <= 1e-4）は最前面。
+float SC_ClipDepth(float3 wp)
+{
+    float4 clipPos = UnityWorldToClipPos(wp);
+    if (clipPos.w <= 1e-4) return UNITY_NEAR_CLIP_VALUE;
+    float zBuf = clipPos.z / clipPos.w;
+#if !defined(UNITY_REVERSED_Z)
+    zBuf = zBuf * 0.5 + 0.5;   // OpenGL系: クリップz(-1..1)→深度(0..1)
+#endif
+    return saturate(zBuf);     // 近クリップより手前は最前面へクランプ
+}
+
 // 繭の内壁の位置を求める（色パス SC_VisionJackWallShade と深度パス SC_VisionJackWallSolid の共通部分）。
 //   worldDir        : カメラ→ピクセルのワールドレイ（頂点から補間した非正規化ベクトル）
 //   wallRadius      : 内壁楕円体の半径（オブジェクト空間）
@@ -126,19 +138,7 @@ void SC_VisionJackWallHit(float3 worldDir, float wallRadius, float wallHalfHeigh
     // 原点引き込み中は壁の交差点がカメラの真横〜後ろに来ることがある
     // （clip.w ≤ 0）。その画素は「顔に糸が張り付いている」状態なので
     // 最前面（近クリップ値）として扱う。
-    float4 clipPos = UnityWorldToClipPos(wp);
-    if (clipPos.w <= 1e-4)
-    {
-        outDepth = UNITY_NEAR_CLIP_VALUE;
-    }
-    else
-    {
-        float zBuf = clipPos.z / clipPos.w;
-    #if !defined(UNITY_REVERSED_Z)
-        zBuf = zBuf * 0.5 + 0.5;   // OpenGL系: クリップz(-1..1)→深度(0..1)
-    #endif
-        outDepth = saturate(zBuf); // 近クリップより手前は最前面へクランプ
-    }
+    outDepth = SC_ClipDepth(wp);
 
     // 楕円体の内向き法線（勾配ベース。ローカル→ワールドへ方向変換）
     float3 nL = normalize(float3(lp.x / (A * A), lp.y / (B * B), lp.z / (A * A)));
