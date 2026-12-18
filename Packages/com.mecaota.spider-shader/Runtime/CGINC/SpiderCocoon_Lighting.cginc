@@ -80,4 +80,11 @@ float3 SC_RimLight(float3 N, float3 V)
     return _RimColor.rgb * amount * _RimStrength;
 }
 
+// 袋繭（CocoonBodyWrap）用の方向付き陰影補正。
+// N, V, keyDir はいずれも正規化済みのワールド空間ベクトル。
+float3 SC_BodyWrapShade(float3 rgb, float3 N, float3 V, float3 keyDir)
+{
+    return rgb * (0.68 + 0.29 * saturate(dot(N, V)) + 0.28 * dot(N, keyDir));
+}
+
 #endif // SPIDERCOCOON_LIGHTING_INCLUDED

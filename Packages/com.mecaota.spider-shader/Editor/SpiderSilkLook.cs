@@ -28,8 +28,8 @@ public static class SpiderSilkLook
 {
     public const string SourceShaderName = "mecaota/SpiderSilk";
     public static readonly string[] InheritorShaderNames =
-        { "mecaota/SpiderWeb", "mecaota/Cocoon", "mecaota/CocoonDecal",
-          "mecaota/SpiderWebDrape", "mecaota/SpiderSilkNet" };
+        { "mecaota/SpiderWeb", "mecaota/Cocoon", "mecaota/CocoonMesh", "mecaota/CocoonDecal",
+          "mecaota/CocoonBodyWrap", "mecaota/SpiderWebDrape", "mecaota/SpiderSilkNet" };
 
     /// <summary>継承先に「どの蜘蛛糸マテリアルを継承元にするか」を記録する隠しプロパティ（描画には使わない）。</summary>
     public const string LinkProperty = "_SilkLookLink";

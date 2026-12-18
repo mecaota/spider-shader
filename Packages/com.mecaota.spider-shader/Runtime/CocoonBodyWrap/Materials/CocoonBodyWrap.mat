@@ -1,0 +1,78 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: CocoonBodyWrap
+  m_Shader: {fileID: 4800000, guid: f76e1add2a028bc40aab167cd44fac0b, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: 3005
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _AmbientBoost: 0.35
+    - _FiberAngle: -2
+    - _GlueStencilReadMask: 208
+    - _GlueStencilRef: 0
+    - _GooAmount: 1
+    - _GooBeadFreq: 14
+    - _GooBeads: 0.4
+    - _GooClarity: 0.25
+    - _GooFiberLines: 3
+    - _GooFiberMix: 0.35
+    - _GooFlat: 0.35
+    - _GooGloss: 1
+    - _GooGlossBreak: 0.3
+    - _GooGlossOffset: 0.3
+    - _GooGlossWidth: 0.14
+    - _GooOpacity: 0.92
+    - _GooOutline: 0.14
+    - _GooOverlapShadow: 0.6
+    - _GooShade: 0.12
+    - _GooThick: 1.25
+    - _GooWebFill: 0.9
+    - _GooWebScale: 6
+    - _LayerAngleStep: 6.5
+    - _LayerCount: 3
+    - _LayerPosStepX: 0
+    - _LayerPosStepY: 0.016
+    - _LayerThicknessFalloff: 0
+    - _LightInfluence: 0.35
+    - _RimFloor: 0.05
+    - _RimPower: 4
+    - _RimStrength: 0.3
+    - _ThreadDensity: 1
+    - _ThreadFuzz: 0.3
+    - _ThreadFuzzScale: 8
+    - _ThreadJitter: 0.45
+    - _ThreadThickness: 0.8
+    - _ToonSmooth: 0.03
+    - _ToonSteps: 1
+    - _WindEnable: 1
+    - _WindProgress: 1
+    - _WindingCount: 56
+    - _WrapMode: 0
+    m_Colors:
+    - _GooColor: {r: 0.88, g: 0.87, b: 0.94, a: 1}
+    - _GooGlossColor: {r: 1, g: 1, b: 1, a: 1}
+    - _GooOutlineColor: {r: 0.32999998, g: 0.31999996, b: 0.45, a: 0.85}
+    - _GooShadowColor: {r: 0.6, g: 0.58, b: 0.72, a: 1}
+    - _RimColor: {r: 0.8, g: 0.9, b: 1, a: 1}
+    - _SilkLookLink: {r: 0, g: 0, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

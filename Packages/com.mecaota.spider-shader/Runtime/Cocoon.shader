@@ -150,6 +150,7 @@ Shader "mecaota/Cocoon"
 
     SubShader
     {
+        // DisableBatching 必須（オブジェクト空間の判定が壊れるため）
         Tags
         {
             "Queue"            = "Transparent"
@@ -162,46 +163,8 @@ Shader "mecaota/Cocoon"
             "DisableBatching"  = "True"
         }
 
-        // ================= Pass 0/1: 視界ジャック＝包まれ演出（デカール版と共通実装） =================
-        // カメラ（VRでは両目の中点）が繭の内側に入ったときだけ、カメラを囲む
-        // 繭の内壁（紡錘形楕円体）を「実寸の深度付き」で描く。
-        //   半径 = _VisionJackRadius × _JackRadius
-        //   半高 = _VisionJackHeight × _JackStretch
-        // ZTest LEqual ＋ 実深度の比較により、壁より手前にあるもの
-        // （自分のアバターの体など）は遮られず見える＝「包まれている」見え方。
-        // 非発火時は頂点を縮退させ、フラグメントを一切発生させない（通常描画へ影響ゼロ）。
-        // 深度は濃い芯（不透明度 0.9 以上）だけが書く。半透明の膜や帯は深度を書かず、
-        // その奥の蜘蛛の巣や糸を隠さない。色パスも実深度で比較し、手前のものを守る。
-        // 色パスが引き続き書くステンシル [_StencilRef]（既定128）はデカール版と共通の目印
-        // （デカールの glue が上塗りしない。両マテリアルで同値に揃えること）。
-        // Pass 0: 色とステンシルは書かず、芯の深度だけを先に記録する。
-        Pass
-        {
-            Name "VISIONJACKDEPTH"
-            // ForwardBase タグ: メインライト・環境光を確実にバインドする
-            Tags { "LightMode" = "ForwardBase" }
-
-            ColorMask 0
-            ZWrite On
-            ZTest  LEqual
-            Cull   Front
-
-            CGPROGRAM
-            #pragma vertex   vertJack
-            #pragma fragment fragJackDepth
-            #pragma target   3.5
-            #pragma multi_compile_instancing
-
-            #include "UnityCG.cginc"
-            #include "Lighting.cginc"
-
-            #include "CGINC/SpiderCocoon_Noise.cginc"
-            #include "CGINC/SpiderCocoon_Common.cginc"
-            #include "CGINC/SpiderCocoon_Thread.cginc"
-            #include "CGINC/SpiderCocoon_Lighting.cginc"
-            #include "CGINC/SpiderCocoon_Compose.cginc"
-            #include "CGINC/SpiderGoo_Shading.cginc"
-            #include "CGINC/SpiderCocoon_Goo.cginc"
+        CGINCLUDE
+            #include "CGINC/SpiderCocoon_Core.cginc"
             #include "CGINC/SpiderCocoon_VisionJack.cginc"
 
             struct v2f_jack
@@ -232,6 +195,37 @@ Shader "mecaota/Cocoon"
                 o.worldDir = worldVtx - _WorldSpaceCameraPos;
                 return o;
             }
+        ENDCG
+
+        // ================= Pass 0/1: 視界ジャック＝包まれ演出（デカール版と共通実装） =================
+        // カメラ（VRでは両目の中点）が繭の内側に入ったときだけ、カメラを囲む
+        // 繭の内壁（紡錘形楕円体）を「実寸の深度付き」で描く。
+        //   半径 = _VisionJackRadius × _JackRadius
+        //   半高 = _VisionJackHeight × _JackStretch
+        // ZTest LEqual ＋ 実深度の比較により、壁より手前にあるもの
+        // （自分のアバターの体など）は遮られず見える＝「包まれている」見え方。
+        // 非発火時は頂点を縮退させ、フラグメントを一切発生させない（通常描画へ影響ゼロ）。
+        // 深度は濃い芯（不透明度 0.9 以上）だけが書く。半透明の膜や帯は深度を書かず、
+        // その奥の蜘蛛の巣や糸を隠さない。色パスも実深度で比較し、手前のものを守る。
+        // 色パスが引き続き書くステンシル [_StencilRef]（既定128）はデカール版と共通の目印
+        // （デカールの glue が上塗りしない。両マテリアルで同値に揃えること）。
+        // Pass 0: 色とステンシルは書かず、芯の深度だけを先に記録する。
+        Pass
+        {
+            Name "VISIONJACKDEPTH"
+            // ForwardBase タグ: メインライト・環境光を確実にバインドする
+            Tags { "LightMode" = "ForwardBase" }
+
+            ColorMask 0
+            ZWrite On
+            ZTest  LEqual
+            Cull   Front
+
+            CGPROGRAM
+            #pragma vertex   vertJack
+            #pragma fragment fragJackDepth
+            #pragma target   3.5
+            #pragma multi_compile_instancing
 
             fixed4 fragJackDepth(v2f_jack i, out float outDepth : SV_Depth) : SV_Target
             {
@@ -277,47 +271,6 @@ Shader "mecaota/Cocoon"
             #pragma target   3.5
             #pragma multi_compile_instancing
 
-            #include "UnityCG.cginc"
-            #include "Lighting.cginc"
-
-            #include "CGINC/SpiderCocoon_Noise.cginc"
-            #include "CGINC/SpiderCocoon_Common.cginc"
-            #include "CGINC/SpiderCocoon_Thread.cginc"
-            #include "CGINC/SpiderCocoon_Lighting.cginc"
-            #include "CGINC/SpiderCocoon_Compose.cginc"
-            #include "CGINC/SpiderGoo_Shading.cginc"
-            #include "CGINC/SpiderCocoon_Goo.cginc"
-            #include "CGINC/SpiderCocoon_VisionJack.cginc"
-
-            struct v2f_jack
-            {
-                float4 pos      : SV_POSITION;
-                float3 worldDir : TEXCOORD0; // カメラ→頂点のワールドレイ
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-                UNITY_VERTEX_OUTPUT_STEREO
-            };
-
-            v2f_jack vertJack(appdata v)
-            {
-                v2f_jack o;
-                UNITY_SETUP_INSTANCE_ID(v);
-                UNITY_INITIALIZE_OUTPUT(v2f_jack, o);
-                UNITY_TRANSFER_INSTANCE_ID(v, o);
-                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-
-                bool active = SC_VisionJackActive();
-
-                // 発火中はメッシュを大きく膨らませる（壁が近クリップ面に切られて
-                // 画面に穴が開くのを防ぐ）。非発火時は縮退させ完全に無効化する。
-                float4 vtx = v.vertex;
-                if (active) vtx.xyz *= 100.0;
-
-                float3 worldVtx = mul(unity_ObjectToWorld, vtx).xyz;
-                o.pos      = active ? UnityObjectToClipPos(vtx) : float4(0.0, 0.0, 0.0, 0.0);
-                o.worldDir = worldVtx - _WorldSpaceCameraPos;
-                return o;
-            }
-
             fixed4 fragJack(v2f_jack i, out float outDepth : SV_Depth) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
@@ -351,17 +304,6 @@ Shader "mecaota/Cocoon"
             #pragma target   3.5
             #pragma multi_compile_instancing
 
-            #include "UnityCG.cginc"
-            #include "Lighting.cginc"
-
-            #include "CGINC/SpiderCocoon_Noise.cginc"
-            #include "CGINC/SpiderCocoon_Common.cginc"
-            #include "CGINC/SpiderCocoon_Thread.cginc"
-            #include "CGINC/SpiderCocoon_Lighting.cginc"
-            #include "CGINC/SpiderCocoon_Compose.cginc"
-            #include "CGINC/SpiderGoo_Shading.cginc"
-            #include "CGINC/SpiderCocoon_Goo.cginc"
-            #include "CGINC/SpiderCocoon_VisionJack.cginc"
             #include "CGINC/SpiderCocoon_Pull.cginc"
 
             v2f vert(appdata v)

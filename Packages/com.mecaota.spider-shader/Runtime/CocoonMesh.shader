@@ -73,6 +73,9 @@ Shader "mecaota/CocoonMesh"
         [Header(Winding Animation)]
         [ToggleUI] _WindEnable ("巻きアニメ有効 (Winding Animation)", Float) = 0
         _WindProgress       ("巻きの進み具合 (Winding Progress)", Range(0, 1)) = 1
+
+        // エディタ専用: 質感の継承元（蜘蛛糸マテリアル）の目印。描画には使わない（HLSL では宣言しない）。
+        [HideInInspector] _SilkLookLink ("Silk Look Link (editor only)", Vector) = (0, 0, 0, 0)
     }
 
     SubShader
@@ -86,16 +89,7 @@ Shader "mecaota/CocoonMesh"
         }
 
         CGINCLUDE
-            #include "UnityCG.cginc"
-            #include "Lighting.cginc"
-
-            #include "CGINC/SpiderCocoon_Noise.cginc"
-            #include "CGINC/SpiderCocoon_Common.cginc"
-            #include "CGINC/SpiderCocoon_Thread.cginc"
-            #include "CGINC/SpiderCocoon_Lighting.cginc"
-            #include "CGINC/SpiderCocoon_Compose.cginc"
-            #include "CGINC/SpiderGoo_Shading.cginc"
-            #include "CGINC/SpiderCocoon_Goo.cginc"
+            #include "CGINC/SpiderCocoon_Core.cginc"
 
             float _AxisScale;
 

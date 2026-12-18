@@ -18,11 +18,12 @@
 | [蜘蛛の巣ドレープ（SpiderWebDrape）](docs/SpiderWebDrape.md) | 体にかぶさる粘液のシート（最大 8 層） | 平面などのメッシュ | **PC 専用**。使う前に模様の「焼き込み」が必要 |
 | [糸の網（SpiderSilkNet）](docs/SpiderSilkNet.md) | 穴の大きさがばらばらな不規則な網（籠目・張り巣） | 同梱の籠・平面メッシュ | 絵柄の画像とメッシュは同梱 |
 | [繭プロジェクター（CocoonProjector）](docs/CocoonProjector.md) | 体に張り付く繭を、捕まった人のアバターにだけ描くための目印 | Projector コンポーネント | 試験実装。**PC 専用**。駆動する Udon（`SpiderCocoonProjectorMaskDriver`）と組で使う |
+| [体に沿う繭（CocoonBodyWrap）](docs/CocoonBodyWrap.md) | ボーン座標に沿って体を包む袋・手足を束ねる繭 | 同梱の筒メッシュ（プレハブあり） | 深度テクスチャ不要。駆動する Udon（`SpiderCocoonBodyWrapDriver` / `SpiderCocoonBoneBundleDriver`）と組で使う |
 
 複数のシェーダーで共通の機能:
 
 - [共通機能](docs/CommonFeatures.md) — インスペクタの見方、質感の継承、プリセット、Editor のメニュー
-- [Udon ギミック](docs/UdonGimmicks.md) — 触れた手足に巣が貼り付いて伸びる（SurfaceContactDeformer）、くっついた繭をまとめて描く（CocoonGroupLinker）、投げた網が体にかぶさる（SpiderWebDrapeDriver）
+- [Udon ギミック](docs/UdonGimmicks.md) — 触れた手足に巣が貼り付いて伸びる（SurfaceContactDeformer）、くっついた繭をまとめて描く（CocoonGroupLinker）、投げた網が体にかぶさる（SpiderWebDrapeDriver）、体の形に沿って繭が巻かれる（SpiderCocoonBodyWrapDriver / SpiderCocoonBoneBundleDriver）
 
 ### このパッケージでよく出てくる言葉
 

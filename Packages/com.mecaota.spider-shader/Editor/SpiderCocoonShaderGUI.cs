@@ -84,6 +84,11 @@ public class SpiderCocoonShaderGUI : ShaderGUI
         new Category{ Title = "粘液の細部", Common = true, Require = "_GooAmount",
             Props = new[]{ "_GooFiberMix", "_GooFiberLines", "_GooOverlapShadow" } },
 
+        // ---- 袋繭・束ね（CocoonBodyWrap）固有 ----
+        new Category{ Title = "袋繭・束ねモード", Common = false, Require = "_WrapMode",
+            Part = PresetPart.Shape,
+            Props = new[]{ "_WrapMode" } },
+
         // ---- メッシュ版（Cocoon）固有 ----
         new Category{ Title = "ビルボード", Common = false, Require = "_Billboard",
             Props = new[]{ "_Billboard", "_BillboardSeamOffset" } },
@@ -310,18 +315,36 @@ public class SpiderCocoonShaderGUI : ShaderGUI
     //   キーワードが無いマテリアルは 0（繭の帯）として描かれる。
     // 戻り値: キーワードを変えたら true（呼び出し側で SetDirty する）
     // -------------------------------------------------------------------------
-    public const string SurfaceNetKeyword = "SC_SURFACE_NET";
+    public const string SurfaceNetKeyword     = "SC_SURFACE_NET";
+    public const string BodyWrapFarKeyword    = "TS_FAR";
+    public const string BodyWrapBundleKeyword = "TS_BUNDLE";
+
+    private static bool SyncKeywordFlag(Material material, string keyword, bool enable)
+    {
+        if (material.IsKeywordEnabled(keyword) == enable) return false;
+        if (enable) material.EnableKeyword(keyword);
+        else        material.DisableKeyword(keyword);
+        return true;
+    }
 
     public static bool SyncKeywords(Material material)
     {
         // 糸の網: 配列から枚数と種類を入れ、_DrapeEnable とキーワード _NET_DRAPE をそろえる
         if (SpiderSilkNetMaterial.IsNet(material)) return SpiderSilkNetMaterial.SyncNet(material);
-        if (material == null || !material.HasProperty("_SurfaceStyle")) return false;
-        bool net = material.GetFloat("_SurfaceStyle") > 0.5f;
-        if (material.IsKeywordEnabled(SurfaceNetKeyword) == net) return false;
-        if (net) material.EnableKeyword(SurfaceNetKeyword);
-        else     material.DisableKeyword(SurfaceNetKeyword);
-        return true;
+        if (material == null) return false;
+        bool changed = false;
+        if (material.HasProperty("_SurfaceStyle"))
+        {
+            bool net = material.GetFloat("_SurfaceStyle") > 0.5f;
+            changed |= SyncKeywordFlag(material, SurfaceNetKeyword, net);
+        }
+        if (material.HasProperty("_WrapMode"))
+        {
+            int mode = Mathf.RoundToInt(material.GetFloat("_WrapMode"));
+            changed |= SyncKeywordFlag(material, BodyWrapFarKeyword, mode == 1);
+            changed |= SyncKeywordFlag(material, BodyWrapBundleKeyword, mode == 2);
+        }
+        return changed;
     }
 
     // -------------------------------------------------------------------------
