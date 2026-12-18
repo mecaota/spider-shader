@@ -5,14 +5,7 @@ using UnityEngine;
 using PresetPart = SpiderCocoonShaderGUI.PresetPart;
 
 // =============================================================================
-// マテリアルのインスペクタ先頭に出す「プリセット」欄（lilToon のプリセット欄と同じ役割）。
-//
-//  ・同じシェーダーのプリセットがカテゴリごとにボタンで並ぶ。クリックで適用。
-//    今のマテリアルと値が全部一致するプリセットは緑色の太字になる。
-//  ・右クリックで「プロジェクトで表示」「このマテリアルの値で上書き保存」。
-//  ・「巣の形・配置」「変形ギミック」のチェックを外すと、その区分は今の値を残す
-//    （例: 木の扇形の巣に、投げ網の質感だけを入れたいとき）。
-//  ・「今の設定をプリセットとして保存…」で SpiderShaderPresetSaveWindow を開く。
+// マテリアルインスペクタ先頭の「プリセット」欄（適用・右クリック上書き・保存ウィンドウ起動）。
 // =============================================================================
 internal static class SpiderShaderPresetPanel
 {
@@ -39,7 +32,7 @@ internal static class SpiderShaderPresetPanel
         }
 
         var presets = SpiderShaderPresetLibrary.For(shader);
-        // 継承元の蜘蛛糸に当てると、継承している巣・繭・繭デカール・蜘蛛の巣ドレープにも伝わることを知らせる
+        // 継承元（SpiderSilk）に適用すると継承先マテリアルにも反映される旨を表示
         if (SpiderSilkLook.GetRole(shader) == SpiderSilkLook.Role.Source && materials.Count == 1)
         {
             int deps = SpiderSilkLookIndex.DependentsOf(materials[0]).Count;

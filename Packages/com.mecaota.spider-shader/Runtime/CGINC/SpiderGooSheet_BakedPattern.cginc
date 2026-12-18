@@ -1,6 +1,5 @@
-// 蜘蛛の巣ドレープ（粘液シート）の焼き込み画像を読む。
-// 距離と被覆率を先に読み、全微分・LODを確定してから穴の画素を除外する。
-// 残った画素だけ補助情報を明示LODで読む。色・深度でこの処理を共用する。
+// SpiderWebDrape（データ版 3）・SpiderSilkNet（データ版 4）用ベイク済み距離・補助配列の読取共通処理。
+// discard 前に明示 LOD・微分を確定させ、穴画素の棄却後に補助テクスチャを同 LOD でサンプルする（色・深度パス共用）。
 #ifndef SPIDER_GOO_SHEET_BAKED_PATTERN_INCLUDED
 #define SPIDER_GOO_SHEET_BAKED_PATTERN_INCLUDED
 UNITY_DECLARE_TEX2DARRAY(_BakedShape);
@@ -90,9 +89,8 @@ SGS_Detail SGS_ReadDetail(SGS_Shape shape)
     result.glossNoise = value.a;
     return result;
 }
-// ---- データ版 4: 糸の網（mecaota/SpiderSilkNet）用の読み取り ----
-// 枚の番号を直接指定して読む。既存の SGS_ReadShape / SGS_ReadDetail（層の番号から枚を決める版 3）は変えない。
-// 版 4 の画像（Editor/SilkNet/SilkNetPatternCore.cs が焼く。1 枚 512 角を縦に並べた PNG を 2D Array で取り込む）:
+// ---- データ版 4: SpiderSilkNet 用（スライス番号直接指定） ----
+// 生成元: Editor/SilkNet/SilkNetPatternCore.cs（512 角 2D Array）:
 //   _BakedShape    rg = 糸だけの符号付き距離, 既定の膜の量で閉じた形（糸＋膜）の符号付き距離（どちらも 0.5 がふち、小さいほど内側）
 //   _BakedDetail   rgba = ふちの外向き xy, 糸の半径, 糸ごとの乱数
 //   _BakedCoverage r = 既定の膜の量での糸＋膜の面積（遠景用）

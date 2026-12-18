@@ -1,22 +1,25 @@
 // =============================================================================
-// SpiderWebDrape.shader — 蜘蛛の巣ドレープシェーダー（蜘蛛糸の粘液シート）（PC / Unity 2022.3 / Built-in RP）
-// 初心者向け: 蜘蛛糸（SpiderSilk）の粘液モードの帯（束＋穴の空いた膜）を、
-// すき間なく並べた模様を Editor で画像（距離・補助・被覆率の 3 配列）へ焼きます。
-// 実行中は各層がその画像を少し回転・ずらして読み、体に覆いかぶさる粘液の膜（Drape）として
-// 最大 8 層に重ねます（深度は一番内側の層だけ書く 9 パス）。帯の中の形の設定は蜘蛛糸と同じ名前・意味で、糸に沿った方向の単位も
-// 同じメートルです（_SheetAlongScale = メッシュ UV 1 あたりのメートル。WebPlane は 1 m 四方で、
-// 投げ網 CaptureNetDrape では約 1.95 倍＝約 2 m。既定の 3 は蜘蛛糸より玉・穴が少し細かい）。
-// 形の入力を変えたら Inspector の「焼き直す」を押します。色・光沢・層数・層ごとの太さは不要です。
-// 2026-10-08 採用（他の蜘蛛の巣ドレープ系シェーダーは撤去）。
+// SpiderWebDrape.shader — 蜘蛛の巣ドレープシェーダー (PC / Unity 6000.0 / Built-in RP)
+//
+//  用途: SpiderSilk 粘液モードの帯（束＋穴開き膜）を Editor で 3 種の 2DArray
+//        （距離・補助・被覆率）へ焼き、最大 8 層を重ねて体へ覆いかぶさる粘液膜を描画。
+//  座標・焼込規約: _SheetAlongScale は UV 1 あたりのメートル（WebPlane = 1 m）。
+//        形状系パラメータ変更時は Inspector の「焼き直す」が必要。
+//  主要機能: 質感 21 項目は SpiderSilk から継承（SpiderSilk_Look.cginc / Editor/SpiderSilkLook.cs）。
+//        接触追従変形（SpiderCocoon_Pull.cginc）、被覆変形（SpiderWeb_Drape.cginc）、_NearFade。
+//  パス構成（Queue: Transparent）:
+//    Pass 0 DEPTHSOLID_L0        : 最内層の芯（SW_DEPTH_SOLID_ALPHA 以上）の深度書込
+//    Pass 1–8 FORWARD_L0〜L7     : 内側から最大 8 層の半透明描画（無効層は頂点縮退）
+//  前提: PC 専用（2darray 必須）。
 // =============================================================================
 Shader "mecaota/SpiderWebDrape"
 {
     Properties
     {
-        // ※ 質感（Look）21 個（_Goo の色・陰影・光沢・粘液感 / トゥーン / リム）は 6 シェーダー
-        //   （蜘蛛糸・蜘蛛の巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網）で
+        // ※ 質感（Look）21 個（_Goo の色・陰影・光沢・粘液感 / トゥーン / リム）は 8 シェーダー
+        //   （蜘蛛糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ・糸の網）で
         //   名前・型・範囲・既定値を完全一致させる（一覧: Editor/SpiderSilkLook.cs、宣言: CGINC/SpiderSilk_Look.cginc）。
-        //   巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網ではこの値を「継承元の蜘蛛糸マテリアル」から受け継ぐ。
+        //   蜘蛛糸以外の 7 シェーダーではこの値を「継承元の蜘蛛糸マテリアル」から受け継ぐ。
         // カテゴリ分けは CustomEditor（SpiderCocoonShaderGUI）が担当。
         // [Header] は標準インスペクタ向けのフォールバック表示。
         // ※ ShaderLab の属性引数は ASCII のみ（日本語を書くとパースエラー）。
@@ -91,8 +94,7 @@ Shader "mecaota/SpiderWebDrape"
 
         [Header(Render State)]
         [ToggleUI] _HideBackFibers ("裏面の糸を隠す (Hide Back Fibers)", Float) = 0
-        // 被った本人の視界を白く覆わないよう、カメラからこの距離（m）より近い所を消す（その 6 割の距離までで 0）。0 で無効。
-        // 他の人のカメラは体から離れているので、今まで通り全部見える。
+        // 被った本人の視界保護: カメラ距離が _NearFade 以下をフェード（6 割で 0）。0 で無効。
         _NearFade ("カメラ近くを消す距離 m 0で無効 (Near Fade)", Range(0, 1)) = 0.35
 
         [Header(Seed)]
@@ -121,9 +123,7 @@ Shader "mecaota/SpiderWebDrape"
         _PullStrength   ("引っ張り強さ (Pull Strength)", Range(0, 1)) = 1
         _PullMaxStretch ("千切れ開始距離 m 0で無効 (Max Stretch)", Range(0, 5)) = 0
         _PullTearFade   ("千切れフェード幅 m (Tear Fade)", Range(0.01, 2)) = 0.3
-        // 捕縛点・追従先は配列 uniform（_PullAnchors[16]/_PullTargets[16]）で、Udon が
-        // MaterialPropertyBlock.SetVectorArray で渡す（Properties には書けない）。
-        // _PullCount は有効スロット数。0 のままなら頂点シェーダーは従来と同じ
+        // _PullAnchors[16] / _PullTargets[16] は Udon が MPB.SetVectorArray で渡す（_PullCount = 有効数）。
         _PullCount      ("有効スロット数 Udonが設定 (Pull Count)", Float) = 0
 
         // 投げつけた網が体に覆いかぶさる変形（CGINC/SpiderWeb_Drape.cginc）。
@@ -149,9 +149,7 @@ Shader "mecaota/SpiderWebDrape"
         _DrapeCount  ("有効カプセル数 Udonが設定 (Capsule Count)", Float) = 0
 
 
-        // エディタ専用: 質感の継承元（蜘蛛糸マテリアル）の目印。描画には使わない（HLSL では宣言しない）。
-        // xyz = 継承元 .mat の GUID 先頭 18 桁（24bit ずつ）、w = 状態（0=継承元なし→蜘蛛糸シェーダーの既定値 / 2=リンクあり）。
-        // 値は Editor/SpiderSilkLook.cs が読み書きする。手で触らないこと。
+        // エディタ専用: 質感の継承元 GUID 記録（xyz = 先頭 18 桁を 24bit ずつ、w = 0:なし / 2:リンク）。HLSL 未使用。
         [HideInInspector] _SilkLookLink ("Silk Look Link (editor only)", Vector) = (0, 0, 0, 0)
     }
 
@@ -159,25 +157,16 @@ Shader "mecaota/SpiderWebDrape"
     {
         Tags
         {
-            // 蜘蛛糸（SpiderSilk）は Transparent-10 で巣より「先」に描かれる。
-            // 巣の向こうの糸は、この巣が半透明で重なって必ず透けて見える（巣の深度で消えない）。
-            // 手前の糸は芯の深度を書いているので、その画素では巣が深度テストに負けて糸の上に重ならない
-            // （SpiderSilk 側の説明参照）
+            // 蜘蛛糸（Transparent-10）は先に描画されるため、奥の糸は透け、手前の糸の芯は深度テストで保護される。
             "Queue"           = "Transparent"
             "RenderType"      = "Transparent"
             "IgnoreProjector" = "True"
             "VRCFallback"     = "Hidden"
         }
 
-        // ---- 9 パス構成（一番内側の層の芯の深度 → 内側から色） ----
-        // 膜は縁のぼかしや濡れた透け感で半透明になる。1 パス・ZWrite On で半透明のピクセルまで
-        // 深度を書くと、透けて見えるはずの奥のものが深度テストで消える。そこで不透明度の高い芯だけ
-        // 先に深度へ書き、そのあと内側の層から半透明の色を重ねる。
-        //   DEPTHSOLID_L0: 一番内側の層（体に一番近い層）の芯だけを深度へ書く。体の向こう側や
-        //     折り返しの膜が手前に透けて濁るのはこれで防げる。外側の層の深度は見た目がほぼ変わらず
-        //     頂点の処理（体への覆いかぶさり）が層の数だけ増えるので書かない（2026-10-08 軽量化）。
-        //   FORWARD_L0〜L7: 内側から半透明の色を重ねる（無効な層は頂点で潰す）。
-        // 共通関数へ層番号の定数を渡し、深度と色で位置・模様・不透明度を一致させる。
+        // ---- 9 パス構成（最内層の芯のみ深度書込 → 内側から半透明重ね） ----
+        //   DEPTHSOLID_L0  : 最内層の芯のみ深度書込（外層の深度は覆いかぶさり頂点コストが増えるため省略）
+        //   FORWARD_L0〜L7 : 内側から最大 8 層を描画（無効層は頂点縮退）。
         CGINCLUDE
             // これ以上の不透明度のピクセルだけが深度を書く（AreaWebMarker の 0.35 などの
             // 淡い巣は深度を書かない）
@@ -187,9 +176,7 @@ Shader "mecaota/SpiderWebDrape"
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
 
-            // 糸の質感・照明は繭シェーダーと共通の実装を使う。
-            // Common.cginc が共通 uniform（_ThreadColor 等）と appdata/v2f を宣言
-            // するため、このシェーダーでは巣固有の uniform だけを追加宣言する。
+            // 共通 uniform・構造体は Common.cginc 宣言を使用し、ここではシート固有のみ追加宣言。
             #include "CGINC/SpiderCocoon_Noise.cginc"
             #include "CGINC/SpiderCocoon_Common.cginc"
             #include "CGINC/SpiderCocoon_Thread.cginc"
@@ -340,10 +327,7 @@ Shader "mecaota/SpiderWebDrape"
                 return o;
             }
 
-            // 層ごとの糸の太さの倍率（焼いた太さ = 1）。一番内側の層の 1 から、一番外側の層の
-            // _WebLayerWidthOuter へ直線で変え、_WebLayerWidthJitter で層ごとにランダムに
-            // 太らせる / 細らせる（1 で 0.5〜2 倍）。層番号とマテリアル値だけで決まるので、
-            // パス内の全画素で同じ値になり、焼き直しも不要。
+            // 層ごとの太さ倍率（最内層 1 → 最外層 _WebLayerWidthOuter + ジッター、焼き直し不要）。
             float SGS_LayerWidth(float layer)
             {
                 float count = clamp(round(_WebLayers), 1.0, 8.0);

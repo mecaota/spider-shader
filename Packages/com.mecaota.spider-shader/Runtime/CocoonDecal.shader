@@ -1,81 +1,35 @@
 // =============================================================================
-// CocoonDecal.shader — 繭デカールシェーダー（深度デカールでプレイヤー体表に繭） (VRChat / Built-in RP)
+// CocoonDecal.shader — 繭デカールシェーダー (VRChat / Unity 6000.0 / Built-in RP)
 //
-//  胴を囲むボックスメッシュに貼る「スクリーンスペース深度デカール」。
-//  各画素で _CameraDepthTexture を読み、その先の表面（＝アバター）のワールド
-//  座標を復元。その点を「このボックスのローカル空間」へ変換し、ボックスの
-//  内接円筒（local XZ 半径・local Y 高さ）の中なら、本体 Cocoon と
-//  同じ手続き糸を描く。実アバター表面のシルエットにピクセル単位で沿う＝張り付き。
-//  スクリプト駆動の uniform は不要（体軸はボックスの Transform から導出）。
-//
-//  ★ 糸の厚み（_GlueThickness）:
-//     glue した糸をメッシュの輪郭から外へ厚み分だけ太らせる（画面空間の膨張）。
-//     近傍の深度に「輪郭の段差（手前に glue 対象がある）」を見つけた画素は、
-//     その深度で糸を盛る。左右の足の糸がそれぞれ外へ太るので、間隔が
-//     厚みの2倍以内なら重なって繋がり、まとめて巻かれているように見える。
-//     床のような連続面は「段差」ではないため誤って覆わない。0 で無効。
-//
-//  ★ ミラー（Pass 3）:
-//     ミラーでも通常視点と同じ体表 glue を描く。ミラーカメラは自前の深度を
-//     持つが、鏡面に沿った斜交（oblique）投影のため LinearEyeDepth は使えず、
-//     専用の解析的復元（SC_EyeDepthOblique）で視線深度を求める。
-//     ZTest LEqual なので鏡内の遮蔽物に正しく隠れる。
-//
-//  ★ 視界ジャック（包まれ演出）: カメラが殻円筒の内側に入ると、カメラの周囲に
-//     繭の内壁（紡錘形楕円体）を「実寸の深度付き」で描く。壁より手前にある
-//     自分のアバターの体などは遮られず見える＝繭に包まれている見え方。
-//     実装は Cocoon 本体と共通（CGINC/SpiderCocoon_VisionJack.cginc）。
-//     （近クリップ対策として、ジャック中はボックスを頂点で拡大する）
-//     捕まった本人の視界（2026-10-25）: 駆動スクリプトが本人の頭の位置（_JackHead）を渡すと、発火は
-//     「カメラが本人の頭の近くにあるか」になり（覗き込んだ他の人には出ない）、壁は目の周りの小さな内壁
-//     （体を見下ろす向きは開けて、体に張り付いた繭を見せる）か、太さをそろえた筒の内側の面になる（SC_DecalJackWall）。
-//
-//  ★ 質感: 本体と同じ粘液の帯（CGINC/SpiderCocoon_Goo.cginc）。平たい帯を奥→手前へ
-//     重ね、上の帯の縁が下の帯に影を落とす。塗りは蜘蛛糸・蜘蛛の巣と共通
-//     （SpiderGoo_Shading.cginc）。粘液感（_GooAmount）を下げると乾いた細い糸に近づく。
-//
-//  ★ くっついた繭を 1 つに（CGINC/SpiderCocoon_Group.cginc）: CocoonGroupLinker（Udon）が
-//     くっついた繭をまとめ、グループの代表にだけ仲間の円筒と共通の巻き座標を
-//     MaterialPropertyBlock で渡す。代表は仲間の円筒の和の中だけを共通の向きの帯で巻き、
-//     他の繭は描かない。Group Bulge > 0 は体表を厚い 1 つの繭（まとめ繭）へ膨らませ、近い部位間を糸でつなぐ。
-//     巻きの端では帯が細って途切れる（_GooEdgeFray）。輪に入り込んだ別の部位の面は
-//     体表の向き（_WrapFacing）や軸よりカメラ側か（_WrapFrontOnly）で除ける。
-//
-//  ★ 巻きアニメ（_WindEnable / _WindProgress）: 帯（螺旋）を糸に沿って少しずつ伸ばし、
-//     糸の先端が体の周りをぐるぐる回りながら進む。層を 1 枚ずつ往復して巻き、帯の間の膜も
-//     だんだん育つので、薄く巻かれた状態から完成した繭へ変わっていく。視界ジャックの内壁も
-//     同じ関数で塗るので、包まれる本人の視界にも糸が巻かれていく。実装は
-//     CGINC/SpiderCocoon_Goo.cginc（SC_CompositeGoo）。OFF（既定）は従来どおり完成した繭。
-//
-//  ★ 太さをそろえる（_EvenGirth / _EvenGirthEndsAt、2026-10-25）: 体に沿って巻いた繭はミイラのように見えるので、
-//     体の一番太い所に合わせた「太さのそろった筒」（両端が丸いカプセル）を体の繭と重ね、手前の方を描く。
-//     0 で今までどおり、1 で体全体が筒の中に入る。_EvenGirthEndsAt に終値を入れると、両端の球の中心を終値基準にして太る途中で頭上に飛び出すのを防ぐ（0 で無効）。筒は式で交点を求めるので、体の輪郭の外にも描ける。
-//     筒の位置と太さは繭プロジェクターの駆動スクリプトが骨から渡す（渡されていないときは、この箱の円柱）。
-//     繭プロジェクターの目印の無い画素の筒は Pass 6（EVEN_GIRTH）が描く。
-//
-//  ★ 軽量化（2026-10-14。見た目は変えずに、描かれない画素の計算を省く。詳しくは README の「描画の軽量化」）:
-//     - Pass 2 は鏡の中、Pass 3 は鏡の外で、頂点の段階で三角形を潰す（フラグメントを出さない）。
-//     - Pass 2 は視線が円柱（代表は箱）に届かない画素を、床判定と糸の厚みのループの前に捨てる。
-//     - 視界ジャックの深度パス（Pass 0）は不透明度だけを求め、芯と決まった所で残りの層を省く。
-//     - 全身の殻（GROUP_SHELL）は、smooth-min に効かない遠い部位・繭同士の接続部位の計算を飛ばす。
-//     - 表面の模様はキーワード SC_SURFACE_NET（_SurfaceStyle と同期）で切り替える。
-//
-//  ★ 必須前提:
-//     - ワールドに「影付きリアルタイム Directional Light」（_CameraDepthTexture 供給）。
-//     - Quest は screen-space 非対応（PC 専用）。
+//  用途: 胴を囲むボックスに貼るスクリーンスペース深度デカール。_CameraDepthTexture から
+//        体表のワールド座標を復元し、ボックス内接円筒内なら手続き糸を描画する（Transform のみで動作）。
+//  座標・ステレオ規約: 画面 UV は片目ローカル 0..1（ComputeNonStereoScreenPos）で統一し、
+//        深度読取時のみ SC_DEPTH_UV を適用。ミラーは斜交投影用の SC_EyeDepthOblique で視線深度を復元。
+//  主要機能: 質感 21 項目は SpiderSilk から継承（SpiderSilk_Look.cginc / Editor/SpiderSilkLook.cs）。
+//        糸の厚み膨張（_GlueThickness）、グループ統合・まとめ繭（SpiderCocoon_Group / GroupShell）、
+//        巻きアニメ（_WindEnable / _WindProgress）、表面模様切替（SC_SURFACE_NET）、
+//        均一太さの筒（_EvenGirth / _EvenGirthEndsAt）、本人頭近傍の視界ジャック（_JackHead）。
+//  パス構成（Queue: Transparent, DisableBatching: True）:
+//    Pass 0 VISIONJACKDEPTH  : 視界ジャック内壁の芯の深度書込
+//    Pass 1 VISIONJACK       : 視界ジャック内壁の色・ステンシル（_StencilRef）描画
+//    Pass 2 (無名)           : 通常カメラの体表 glue（厚み膨張・筒合成）。ミラー等は頂点縮退
+//    Pass 3 (無名)           : ミラー専用の体表 glue（SC_EyeDepthOblique、ハードウェア Z 遮蔽）
+//    Pass 4 GROUP_SHELL_DEPTH: グループまとめ繭（レイマーチ）の芯の深度書込
+//    Pass 5 GROUP_SHELL      : グループまとめ繭の色描画
+//    Pass 6 EVEN_GIRTH       : 繭プロジェクター併用時の目印外画素への筒描画
+//  前提: PC 専用（screen-space depth 必須、Quest 非対応）。影付きリアルタイム Directional Light 必須。
+//        DisableBatching 必須。ステンシル既定 Ref/ReadMask = 0/208（Projector 併用時は 32/240）。
 // =============================================================================
 Shader "mecaota/CocoonDecal"
 {
     Properties
     {
-        // ※ 質感（Look）21 個（_Goo の色・陰影・光沢・粘液感 / トゥーン / リム）は 6 シェーダー
-        //   （蜘蛛糸・蜘蛛の巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網）で
+        // ※ 質感（Look）21 個（_Goo の色・陰影・光沢・粘液感 / トゥーン / リム）は 8 シェーダー
+        //   （蜘蛛糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ・糸の網）で
         //   名前・型・範囲・既定値を完全一致させる（一覧: Editor/SpiderSilkLook.cs、宣言: CGINC/SpiderSilk_Look.cginc）。
-        //   巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網ではこの値を「継承元の蜘蛛糸マテリアル」から受け継ぐ。
-        // カテゴリ分け・共通/固有の区別は CustomEditor（SpiderCocoonShaderGUI）が担当。
-        // [Header] は Editor スクリプトが無い環境（標準インスペクタ）向けの
-        // フォールバック表示。カスタム GUI 側は Header 装飾をスキップして描くため
-        // 二重表示にはならない。
+        //   蜘蛛糸以外の 7 シェーダーではこの値を「継承元の蜘蛛糸マテリアル」から受け継ぐ。
+        // カテゴリ分けは CustomEditor（SpiderCocoonShaderGUI）が担当。
+        // [Header] は標準インスペクタ向けのフォールバック表示（カスタム GUI では二重表示しない）。
         // ※ ShaderLab の属性引数は ASCII のみ（日本語を書くとパースエラー）。
         [Header(Thread Design)]
         _ThreadThickness    ("糸の太さ (Thickness)", Range(0.01, 1.0))     = 0.35
@@ -141,23 +95,16 @@ Shader "mecaota/CocoonDecal"
         [Header(Glue Thickness)]
         _GlueThickness      ("糸の厚み m 輪郭の外への膨張 (Glue Thickness)", Range(0, 0.2)) = 0.06
 
-        // 体に沿って巻く（ミイラのよう）か、体の一番太い所に合わせた太さのそろった繭にするか（2026-10-25）。
-        // 0 = 今までどおり体に沿う。1 = 一番太い所の太さの筒（両端は丸い）で体全体を包む。間は筒が少しずつ太る。
-        // 筒の位置と太さは、繭プロジェクターの駆動スクリプト（Cocoon Renderer にこの箱を入れたとき）が骨から毎フレーム渡す
-        // （_EvenGirthA / _EvenGirthB）。渡されていないときは、この箱の円柱を、箱からはみ出さない太さに収めて筒にする
+        // 0 = 体に沿う、1 = 最太部に合わせた両端が丸い筒（カプセル）で包む。
+        // 位置・半径は駆動スクリプトが _EvenGirthA / _EvenGirthB で渡す（未指定時はボックス内接円柱を使用）。
         [Header(Even Girth)]
         _EvenGirth          ("太さをそろえる 0=体に沿う 1=均一な繭 (Even Girth)", Range(0, 1)) = 0
         _EvenGirthEndsAt    ("太さをそろえる終値 0で無効 (Even Girth Ends At)", Range(0, 1)) = 0
         [HideInInspector] _EvenGirthA ("Even Girth Bottom xyz (script)", Vector) = (0, 0, 0, 0)
         [HideInInspector] _EvenGirthB ("Even Girth Top xyz w=Radius (script)", Vector) = (0, 0, 0, 0)
 
-        // 巻きの端で帯が細って途切れる「ほつれ」の幅（近くの繭とのまとめ描きは
-        // CocoonGroupLinker が MaterialPropertyBlock で指示する）
-        // 全身繭では Udon が骨から作った部位（最大 16）と、繭同士の接続部位を作る組
-        // （_GroupBridgePairs / _GroupBridgeCount）を MaterialPropertyBlock で渡し、
-        // 脇や股の凹みをまたいで外形に沿うまとめ繭にする（組が無ければ代表からの放射）
-        // プロパティ名の Bridge は繭同士の接続部位のこと。名前は作成済みのマテリアルと、値を渡す Udon
-        // （CocoonGroupLinker やワールドのスクリプト）が参照しているので変えない
+        // グループ統合・全身繭では Udon（CocoonGroupLinker 等）が部位（最大 16）と接続部位の組を MPB で渡す。
+        // プロパティ名 Bridge は既存マテリアルおよび Udon 参照互換のため変更しない。
         [Header(Group Volume)]
         _GroupBulge ("まとめ描きの膨らみ m (Group Bulge)", Range(0, 0.12)) = 0.045
         _GroupBridgeSpan ("繭同士の接続部位を作る距離 m (Group Connection Span)", Range(0, 0.5)) = 0.1
@@ -165,34 +112,24 @@ Shader "mecaota/CocoonDecal"
         _GroupAxisBlend ("軸をつなぐ滑らかさ m (Axis Blend)", Range(0.025, 0.4)) = 0.12
         _GroupShellBlend ("部位間の一体感 (Group Shell Blend)", Range(0, 4)) = 0.8
         _GroupMarchSteps ("まとめ繭のレイマーチ最大歩数 (Shell March Steps)", Range(32, 160)) = 80
-        // 不透明な物の向こうに完全に隠れたまとめ繭（2x2 の画素単位）を、深度テクスチャで見てレイマーチの前に捨てる（既定 ON）。
-        // 深度テクスチャには入るのに深度バッファでは前を隠さない物（キュー 2500 以下で ShadowCaster を持つ ZWrite Off の物、
-        // alpha to coverage のカットアウトなど）や、MSAA で 1 画素より細い隙間の向こうでは、見えるはずのまとめ繭が欠けることがある。
-        // そういう場面では OFF にする（従来どおり全部レイマーチする）
+        // 深度テクスチャ上で完全に隠れた 2x2 画素をレイマーチ前に捨てる（既定 ON）。
+        // 深度バッファで前を隠さない物（Queue <= 2500 の ShadowCaster 付き ZWrite Off や alpha-to-coverage）や
+        // MSAA で 1px 未満の隙間越しの箇所が欠ける場合は OFF にする。
         [ToggleUI] _GroupDepthCut ("隠れたまとめ繭を quad 単位で捨てる (Shell Depth Cut)", Float) = 1
-        // 形を絞った接続部位（_GroupBridgePairs[k].w > 0 の組。全身繭の前腕↔胴など）の
-        // 半分の高さ = 短いほうの部位の半分の高さ × この値。w = 0 の組と木の繭には効かない
+        // _GroupBridgePairs[k].w > 0 の接続部位の半高倍率（w = 0 の組と木の繭には非適用）。
         _GroupBridgeHeightScale ("絞った繭同士の接続部位の高さ倍率 (Connection Height Scale)", Range(0, 1.5)) = 1
 
         [Header(Edge Fray)]
         _GooEdgeFray        ("巻きの端のほつれ幅 m (Edge Fray)", Range(0, 0.2)) = 0.03
 
-        // 糸が 1 本ずつ巻かれて繭になっていくアニメーション（CGINC/SpiderCocoon_Goo.cginc）。
-        // 通常は Udon（BossSpiderController）が MaterialPropertyBlock で進み具合を渡す。
-        // マテリアルで ON にすると進み具合スライダーで見た目を確認できる（OFF で完成した繭）
+        // 巻きアニメ（CGINC/SpiderCocoon_Goo.cginc）。実行時は Udon が MPB で進み具合を渡す（OFF で完成形）。
         [Header(Winding Animation)]
         [ToggleUI] _WindEnable ("巻きアニメ有効 (Winding Animation)", Float) = 0
         _WindProgress ("巻きの進み具合 (Winding Progress)", Range(0, 1)) = 1
 
-        // 体表 glue（Pass 2/3）と全身の殻の表面の模様（CGINC/SpiderCocoon_Sheet.cginc）。
-        //   シェーダーキーワード SC_SURFACE_NET（1 のとき ON）で切り替える。キーワードはインスペクタ
-        //   （SpiderCocoonShaderGUI）がこの値と自動で揃える。スクリプトで値を変えるときはキーワードも一緒に変えること
-        //   （material.EnableKeyword("SC_SURFACE_NET") / DisableKeyword）。キーワードが無ければ 0（繭の帯）として描く。
-        //   0 = 従来の繭の帯（斜めに交差して巻いた粘液の帯）
-        //   1 = 蜘蛛の巣ドレープ（mecaota/SpiderWebDrape）風: 粘液の束が平行に並び、間の膜に穴が空く。
-        //       長さの単位は m（ネットのメッシュ UV 1 = 1 m と同じ数字でよい）。巻きアニメは高さで現れる簡易版。
-        //       束・膜の設定は蜘蛛糸（SpiderSilk の粘液モード）・ネットと同じ名前・意味。
-        //       玉の 2 つだけは繭の _GooBeads と名前がぶつかるので _SheetBeads / _SheetBeadFreq。
+        // 体表 glue と全身殻の表面模様（CGINC/SpiderCocoon_Sheet.cginc）。キーワード SC_SURFACE_NET で切替。
+        // スクリプトから変更する際は _SurfaceStyle とキーワードを同期すること（未定義時は 0 扱い）。
+        // 0 = 繭の帯、1 = 蜘蛛の巣ドレープ風（長さ単位 m、玉のみ名前衝突回避で _SheetBeads / _SheetBeadFreq）。
         [Header(Surface Style)]
         [Enum(Cocoon Bands,0,Sticky Net,1)] _SurfaceStyle ("表面の模様 0=繭の帯 1=蜘蛛の巣ドレープ (Surface Style)", Float) = 0
         _SheetBandWidth     ("粘液の帯の幅 m (Band Width)", Range(0.02, 0.5)) = 0.12
@@ -203,9 +140,7 @@ Shader "mecaota/CocoonDecal"
         _SheetLayerTwist    ("層ごとの回転 角度 (Layer Twist)", Range(0, 180)) = 8
         _SheetLayerShift    ("2枚目以降の模様のずれ m (Pattern Shift)", Range(0, 0.3)) = 0.08
         _SheetLayerOpacity  ("層ごとの不透明度倍率 (Layer Opacity)", Range(0.3, 1)) = 0.95
-        // 0 より大きい = 継ぎ目（箱の -X、角度 ±180°）の無いらせんの巻き方（帯が 1 周でちょうど整数本ぶん上がる）。
-        // 0 = 前と同じ巻き方。部位の繭のドライバーが MPB で入れる想定（網つきの全身の繭は 0 のまま）。効くのは外殻の 2 パスだけ。
-        // 名前は第1版（継ぎ目の左右を混ぜる角度）の名残。今は 0 か、0 より大きいかだけを見る
+        // > 0 で継ぎ目なしのらせん巻き（外殻 2 パスのみ有効。現在は正かゼロかのみ判定）。
         _SheetSeamBlend     ("継ぎ目なしの巻き方 ドライバーが入れる 0=切 (Seamless Wrap)", Range(0, 90)) = 0
         [IntRange] _GooStrands ("束の本数 (Strands)", Range(1, 4))           = 3
         _GooWidth           ("束の太さ 帯幅比 (Strand Width)", Range(0.02, 1)) = 0.24
@@ -230,10 +165,8 @@ Shader "mecaota/CocoonDecal"
         [Toggle] _VisionJackEnable ("視界ジャック有効 (Vision Jack)", Float) = 1
         [Toggle] _VisionJackInMirror ("ミラー内でも発火 (In Mirror)", Float) = 0
         _JackRadius         ("ジャック内壁の半径倍率 (Jack Radius Scale)", Range(0.2, 2)) = 0.7
-        // 捕まった本人の視界を「実際の繭の内側」にする（2026-10-25）。駆動スクリプトが本人の頭の位置（_JackHead）を
-        // 渡したときだけ使う。渡されていなければ従来の紡錘形の内壁（上の半径倍率）。
-        // 頭の周りの内壁: 目を中心にした球。体の繭と同じ模様で、下（体を見下ろす向き）は開けて体に張り付いた繭を見せる。
-        // 太さをそろえる（_EvenGirth）が 0 より大きいときは、内壁をその筒の内側の面にする（外から見える繭と同じ形）
+        // 駆動スクリプトが _JackHead を渡した時のみ、本人向けの球内壁（下向きを開口）または _EvenGirth の筒内壁へ切替。
+        // 未指定（w = 0）時は従来の紡錘形内壁（_JackRadius 倍率）。
         [HideInInspector] _JackHead ("Jack Head xyz w=Gate Radius (script)", Vector) = (0, 0, 0, 0)
 
         [Header(Render State)]
@@ -241,28 +174,22 @@ Shader "mecaota/CocoonDecal"
         // （アバター等）と衝突する場合にワールド側で付け替えられるようにする。
         // 本体とデカールの両マテリアルで同じ値に揃えること。
         [IntRange] _StencilRef ("ステンシル ビット (Stencil Bit)", Range(0, 255)) = 128
-        // 体表の glue（Pass 2/3）を描く画素のステンシル条件: (stencil & ReadMask) == Ref。
-        //   既定 Ref 0 / ReadMask 208 = ジャックのビット(_StencilRef 128)、蜘蛛糸の芯のビット
-        //   （SpiderSilk の _SilkStencilBit 64）、蜘蛛の体のビット 16 のどれも立っていない画素に描く。
-        //   糸は繭より先に描かれ、芯にビット 64 を立てる。蜘蛛の体（Chaise の皮膚・spider.mat 系の体）は
-        //   見えている画素にビット 16 を立てる。どちらも ZTest Always の glue が手前の糸・蜘蛛の脚を上塗りしないための目印。
-        //   （2026-10-14: 192 → 208。以前は手前の蜘蛛の脚に奥の被害者ののりが塗られていた）
-        //   Projector マスク（CocoonProjector）と組むギミックは Ref 32 / ReadMask 240
-        //   = 受け手ビット 32 が立ち、かつ 128 / 64 / 16 が立っていない画素だけに描く（床・壁へ漏れない）。
-        //   どれかのビットを付け替えたら本体・デカール・糸・マスク・蜘蛛の体のマテリアルで揃えること。
+        // 体表 glue（Pass 2/3）のステンシル条件: (stencil & ReadMask) == Ref。
+        //   既定 0 / 208 = ジャック(128)・蜘蛛糸の芯(64)・蜘蛛の体(16)がいずれも立っていない画素に描画
+        //   （ZTest Always の glue が手前の糸・蜘蛛の脚を上塗りしないため）。
+        //   Projector 併用時は 32 / 240 = 受け手ビット(32)が立ち、128/64/16 が立っていない画素のみに限定（床・壁漏れ防止）。
+        //   ビット変更時は本体・デカール・糸・マスク・蜘蛛の体の各マテリアルで揃えること。
         [IntRange] _GlueStencilRef      ("glue を描く画素のステンシル値 0=従来 32=繭プロジェクター (Glue Stencil Ref)", Range(0, 255)) = 0
         [IntRange] _GlueStencilReadMask ("glue のステンシル比較ビット 208=ジャック+糸+蜘蛛の体 240=+受け手 (Glue Stencil ReadMask)", Range(0, 255)) = 208
 
-        // エディタ専用: 質感の継承元（蜘蛛糸マテリアル）の目印。描画には使わない（HLSL では宣言しない）。
-        // xyz = 継承元 .mat の GUID 先頭 18 桁（24bit ずつ）、w = 状態（0=継承元なし→蜘蛛糸シェーダーの既定値 / 2=リンクあり）。
-        // 値は Editor/SpiderSilkLook.cs が読み書きする。手で触らないこと。
+        // エディタ専用: 質感の継承元 GUID 記録（xyz = 先頭 18 桁を 24bit ずつ、w = 0:なし / 2:リンク）。HLSL 未使用。
         [HideInInspector] _SilkLookLink ("Silk Look Link (editor only)", Vector) = (0, 0, 0, 0)
     }
 
     SubShader
     {
-        // DisableBatching: 静的/動的バッチングされると unity_ObjectToWorld が単位行列
-        // 相当になり、オブジェクト空間依存の glue 円筒判定・発火判定がすべて壊れるため必須。
+        // DisableBatching 必須: バッチングされると unity_ObjectToWorld が単位行列相当になり、
+        // ローカル空間の円筒判定・発火判定がすべて壊れるため。
         Tags { "Queue" = "Transparent" "RenderType" = "Transparent" "IgnoreProjector" = "True" "DisableBatching" = "True" }
 
         CGINCLUDE
@@ -312,17 +239,10 @@ Shader "mecaota/CocoonDecal"
             #define SC_SAMPLE_DEPTH_LOD(uv) (tex2Dlod(_CameraDepthTexture, float4((uv).x, (uv).y, 0, 0)).r)
         #endif
 
-        // ---------------------------------------------------------------------
-        // ★ VR ステレオの取り扱い（この2つの約束を全パスで統一する）:
-        //   1) 画面 UV は常に「片目ローカル（0..1 がその目の視界全体）」で持ち回る。
-        //      NDC 復元（uv*2-1）や隣接サンプルのオフセット計算はこの空間で行う。
-        //      UNITY_MATRIX_P / _WorldSpaceCameraPos はステレオ時に目ごとの値へ
-        //      差し替わるため、この空間なら左右それぞれで正しい逆射影になり、
-        //      両目が「同一のワールド座標」を復元する＝左右の表示が一致する。
-        //   2) _CameraDepthTexture を読む「瞬間」にだけ SC_DEPTH_UV() で変換する。
-        //      Single-Pass(double-wide) では片目UV→横長テクスチャの半分領域へ、
-        //      Instanced/mono では恒等変換（配列スライスは SC_SAMPLE_DEPTH_LOD が担当）。
-        // ---------------------------------------------------------------------
+        // VR ステレオ規約（全パス統一）:
+        //   1) 画面 UV は常に片目ローカル（0..1）で保持し、NDC 復元や隣接オフセットもこの空間で計算する。
+        //   2) _CameraDepthTexture 参照時のみ SC_DEPTH_UV() で Single-Pass(double-wide) 用へ変換する。
+        //      Instanced/mono では恒等変換（配列スライスは SC_SAMPLE_DEPTH_LOD が処理）。
         #define SC_DEPTH_UV(uv) UnityStereoTransformScreenSpaceTex(uv)
 
         // 片目ローカルUVでの 1px サイズ。
@@ -370,8 +290,7 @@ Shader "mecaota/CocoonDecal"
             #else
                 float ndcZ = rawDepth * 2.0 - 1.0;
             #endif
-            // 戻り値は最後の 1 か所で返す（途中で return すると、VR のステレオ用バリアントで
-            // FXC が「未初期化の変数を使うかもしれない」と警告するため。計算の中身は同じ）
+            // 途中 return すると VR ステレオバリアントで FXC が未初期化警告を出すため末尾で 1 回だけ返す。
             float3 viewPos;
             if (unity_OrthoParams.w > 0.5)
             {
@@ -396,45 +315,25 @@ Shader "mecaota/CocoonDecal"
             return viewPos;
         }
 
-        // 隣接画素の深度を「厳密復元」して表面の世界法線を求め、水平面かを判定する。
-        // ・GPU の自動微分(ddx/ddy)は使わない（浅い角度で外積の向きが暴れて過去2回
-        //   失敗した原因）。明示的に±2pxの4点をサンプルし、3点から法線を構成する。
-        // ・シルエット境界の深度段差は「深度差が小さい側」を選んで回避（古典的な
-        //   頑健法線復元）。両側とも段差なら輪郭画素とみなし水平面ではない扱い。
-        // 高さゾーンに依存しないため、床の高さを厳密に合わせられない場合
-        // （アバター搭載・段差・ジャンプ中など）でも床・天井を識別できる。
+        // 隣接 4 点の深度を厳密復元して世界法線を求める。
+        // ddx/ddy は浅い角度で外積の向きが暴れるため使わず、輪郭段差は深度差の小さい側を選んで回避する。
         bool SC_SurfaceNormalW(float2 uv, float rawDepth0, float stepW, out float3 nW)
         {
             nW = float3(0.0, 1.0, 0.0);
             float3 p0 = SC_ViewPosAt(uv, rawDepth0);
             float  z0 = -p0.z;
 
-            // サンプル間隔は「世界で約 _GroundDetectScale (m)」を基準にする。
-            // 画素数固定だと近距離で対応する実寸が縮み、体表の微細な起伏
-            // （肩・胸・服のしわ等の局所的な上向き面）まで床と誤判定して、
-            // 近づくほど糸が消える。世界基準なら距離に依らず同じスケールで
-            // 面の向きを評価できる。遠距離では最低2pxを確保。
+            // 画素数固定だと近距離で微細な起伏（肩・しわ等）を床と誤判定するため、世界約 _GroundDetectScale (m) 基準にする。
             float2 px;
             px.x = 0.5 * abs(UNITY_MATRIX_P._m00) * stepW / max(z0, 0.05);
             px.y = 0.5 * abs(UNITY_MATRIX_P._m11) * stepW / max(z0, 0.05);
             px = max(px, 2.0 * SC_EyeTexelSize());   // 最低2px（片目ローカル基準）
             px = min(px, 0.1);                       // 近距離で間隔が画面を覆うほど暴走しない上限
 
-            // 片目ローカル 0..1 を出た隣接サンプルは「その側を選択候補から外す」。
-            //  ・範囲外UVのままだと、深度はクランプ（double-wide はステレオ変換の
-            //    saturate、mono/Instanced はサンプラー）される一方で NDC は画面外へ
-            //    外挿され、表面上に存在しない偽の点が復元される
-            //  ・しかもクランプで深度差≈0 になるため「深度差が小さい側を採用」の
-            //    ロジックが偽の点を優先選択してしまう
-            //  → dz を無限大扱いにし、必ず画面内の側の差分で法線を作る。
-            //    両側とも範囲外なら後段の maxStep 判定が false（水平面でない）を返す。
+            // 片目 0..1 外のサンプルは深度クランプ＋NDC 外挿で偽の点（dz≈0）を作るため、dz を無限大扱いにして除外する。
             float2 uvMax = 1.0 - SC_EyeTexelSize();  // 1.0丁度は隣の目の先頭テクセルに触れる
 
-            // X方向: 画面内かつ深度差が小さい側を採用。
-            // 範囲判定は「オフセットした軸のみ」を見る（フラグメント自身の uv は
-            // 必ず画面内。動かしていない軸まで検査すると、ピクセル中心が
-            // 1-0.5px の最終行/列で両側とも除外され、その1px帯の床判定が
-            // 常に false になってしまう）。
+            // X 方向: オフセット軸のみ範囲検査（非オフセット軸まで検査すると端の 1px 帯が常に false になる）。
             float2 uvR = uv + float2(px.x, 0.0);
             float2 uvL = uv - float2(px.x, 0.0);
             bool   inR = (uvR.x <= uvMax.x);
@@ -463,10 +362,7 @@ Shader "mecaota/CocoonDecal"
 
             // view 空間の法線 → 世界空間へ（V の回転部の転置＝逆変換）
             float3 nV = cross(dX, dY);
-            // 画面端のクランプ等で隣接点が中心と一致し法線が構成できない画素は、
-            // 「水平面ではない」扱い（＝糸を描く従来既定）にフォールバックする。
-            // ここで (0,1,0) に正規化してしまうと床と誤判定し、画面端に
-            // 糸の消える帯が出る（VRでは左右で帯の位置が違い、チラつく）。
+            // 法線構成不可時に (0,1,0) にすると床誤判定で画面端に糸抜け帯（VR でチラつき）が出るため false を返す。
             if (dot(nV, nV) < 1e-14) return false;
             nW = mul(nV, (float3x3)UNITY_MATRIX_V);
             nW = normalize(nW + float3(0.0, 1e-6, 0.0));
@@ -513,15 +409,9 @@ Shader "mecaota/CocoonDecal"
             return SC_VisionJackActiveEx(_RadiusFit, _HeightFit);
         }
 
-        // ---------------------------------------------------------------------
-        // 早い棄却のための交差判定（Pass 2。2026-10-14 軽量化）
-        // 視線上の点 o + d * z（z = 視線深度。o, d は箱のローカル座標）のうち、z <= zMax の部分
-        // （カメラの後ろも含む半直線）が、円柱・箱と交わるかを返す。
-        // 糸を描ける点は必ずこの範囲にある（Pass 2 の「早い棄却」の説明）ので、交わらない画素は
-        // 床判定（深度 4 タップ）や糸の厚みのループ（深度 24 タップ）の前に捨ててよい。
-        // 判定は「描くかもしれない」側に倒す（範囲を SC_EARLY_MARGIN だけ広げる）。
-        // 浮動小数の誤差で、元は描いていた縁の画素を捨てないため。
-        // ---------------------------------------------------------------------
+        // Pass 2 の早い棄却用: 視線半直線（z <= zMax、ローカル座標）と円柱・箱の交差判定。
+        // 交差しない画素は床判定（4 タップ）と糸の厚みループ（24 タップ）の前に捨てられる。
+        // 数値誤差で縁の画素を捨てないよう SC_EARLY_MARGIN だけ広げる。
         #define SC_EARLY_MARGIN 0.001   // ローカル座標での余裕（箱が 1 m 前後なら約 1 mm）
 
         // 半直線と、軸が Y の円柱（xz 半径 R、高さ ±Hh）
@@ -535,8 +425,7 @@ Shader "mecaota/CocoonDecal"
                 zLo = max(zLo, min(t1, t2)); zHi = min(zHi, max(t1, t2));
             }
             else if (abs(o.y) > Hh) return false;
-            // 円（xz）: 視線の xz 成分が円の中心に一番近づく位置 tc を先に求め、そこからの距離で解く。
-            // 二次方程式をそのまま解くと、カメラが遠いときに桁落ちで判定がぶれるため。
+            // 遠距離での桁落ちを避けるため、二次方程式を直接解かず最近接位置 tc 基準で求める。
             float a = dot(d.xz, d.xz);
             if (a > 1e-12)
             {
@@ -588,23 +477,10 @@ Shader "mecaota/CocoonDecal"
 
         #include "CGINC/SpiderCocoon_GroupShell.cginc"
 
-        // ---------------------------------------------------------------------
-        // ★ 太さをそろえる（_EvenGirth、2026-10-25）
-        // 体に沿って巻いた繭（ミイラのような見た目）を、体の一番太い所に合わせた「太さのそろった筒」
-        // （両端は丸い＝カプセル）へ近づける。筒と体の繭を重ね、画素ごとに手前にある方を描く。
-        // 筒の半径 = _EvenGirth ×（一番太い所の半径 + 足し引き + 糸の厚み）なので、
-        //   0   … 筒が無い（今までどおり）
-        //   途中 … 細い所（首・脚の間・足首）から先に筒で埋まり、太い所はまだ体の形が見える
-        //   1   … 体の繭がすべて筒の中に入り、太さのそろった繭になる
-        // 両端の球の中心は上下の端から半径ぶん内側に入れる（_EvenGirthEndsAt > _EvenGirth の間は終値の半径 rc で
-        // 決めるため、太る途中は両端が rc - r だけ短くなり頭の上へ飛び出さない。0 で無効＝従来どおり）。
-        // 筒は深度テクスチャを使わずに式で交点を求めるので、体の輪郭の外（脚の間の背景など）にも描ける。
-        // 見えている面の深さと比べて、筒より手前に物（柱・他の人）がある画素には描かない。
-        // 帯の模様は角度と高さで決まる（SC_ShadeCocoonAtEx）ので、体の繭と筒の境目でも帯が続く。
-        // 筒の位置と太さは駆動スクリプト（SpiderCocoonProjectorMaskDriver）が骨から渡す。渡されていないときは
-        // この箱の円柱。筒は箱の外へは描かないので、箱は筒が入る大きさにする（はみ出した所は箱の面でほつれて切れる）。
-        // まとめ描き（CocoonGroupLinker）の繭では使わない。
-        // ---------------------------------------------------------------------
+        // ---- 太さをそろえる筒（_EvenGirth、カプセル） ----
+        // 体の繭と筒の交点を画素ごとに比較し手前を描く（0=無効、1=体全体が筒内）。
+        // _EvenGirthEndsAt > _EvenGirth の間は終値半径 rc で球中心を内寄せし、途中で頭上に飛び出すのを防ぐ。
+        // 筒は式で交点を求めるため体輪郭の外にも描けるが、ボックス外ではほつれて切る。グループまとめ描きでは無効。
         float  _EvenGirth;
         float  _EvenGirthEndsAt;
         static const float _EvenGirthMargin = 0.02;
@@ -728,12 +604,8 @@ Shader "mecaota/CocoonDecal"
             return length(pa - ba * h);
         }
 
-        // この画素の視線と筒の手前の交点の、視線方向の深さ m（無ければ 1e6）。
-        // rayPerZ = 視線方向の深さ 1 m あたりのワールドの進み（Pass 2 / 3 と同じもの）。
-        // カメラが筒の中（捕まった本人・抱きついている人）なら描かない（中から見た繭は視界ジャックの役目）。
-        // 中かどうかは左右の目で食い違わないよう、両目の中点で決める。
-        // 捕まった本人のカメラ（_JackHead.w が正で、頭から w m 以内。本人のクライアントだけ w が正になる）だけは、
-        // 長い方（eyeA・eyeB）でも中と見なす。ほかの人まで長い方で決めると、頭のそばに顔を寄せた人から筒が消える
+        // 視線と筒の交点深度 m（無ければ 1e6）。
+        // カメラ内判定は両目中点（SC_MonoCameraPos）で統一。本人カメラのみ eyeA〜eyeB の長い方でも内側扱いとする。
         float SC_GirthDepth(float3 rayPerZ, float3 a, float3 b, float r, float3 eyeA, float3 eyeB)
         {
             float3 cam = SC_MonoCameraPos();
@@ -773,18 +645,9 @@ Shader "mecaota/CocoonDecal"
             return c;
         }
 
-        // ---------------------------------------------------------------------
-        // ★ 捕まった本人の視界を「実際の繭の内側」にする（2026-10-25）
-        // 繭プロジェクターの繭は体の表面に貼るので、本人が自分の体を見下ろすと、ほかの人に見えているのと同じ
-        // 体に張り付いた繭（Pass 2）が見える。ただし VRChat は本人の頭を消すので、顔の前には繭が出ない。
-        // そこで駆動スクリプトが本人の頭の位置（_JackHead）を渡したときは、視界ジャックの壁を次の形にする:
-        //   - 太さをそろえる（_EvenGirth）が効いていて、目がその筒の中にある: 筒の内側の面（外から見える繭と同じ形）
-        //   - それ以外: 目を中心にした半径 _JackHoodRadius の球（頭の周りの内壁）。体を見下ろす向き
-        //     （真下から _JackHoodOpen 度まで）は開けて、体に張り付いた繭が見えるようにする
-        // 模様は体の繭と同じ箱の巻き座標で塗るので、体の繭の続きに見える。帯は体に固定（頭を回しても糸は回らない）。
-        // 球の中心は両目の中点なので、左右の目は同じ壁を見る（立体視が合う）。
-        // 渡されていないとき（_JackHead.w = 0）は従来の紡錘形（箱の円柱から決まる楕円体）。
-        // ---------------------------------------------------------------------
+        // ---- 本人向けの視界ジャック内壁（_JackHead） ----
+        // 筒の中なら筒内壁、それ以外は両目中点を中心とする半径 _JackHoodRadius の球内壁（下向き _JackHoodOpen° を開口）。
+        // 中心は両目中点で立体視を一致させ、模様は体の繭と同じボックス巻き座標を使う。_JackHead.w == 0 時は紡錘形。
         #define SC_JACK_HOOD_FADE_DEG 15.0   // 下の開きの縁をぼかす幅（度）
 
         // 内側の点 ro から、カプセル（線分 pa〜pb、半径 r）の外へ出る点までの距離（rd は正規化）。出ないときは負
@@ -901,13 +764,8 @@ Shader "mecaota/CocoonDecal"
 
             float3 worldVtx = mul(unity_ObjectToWorld, vtx).xyz;
             o.pos       = UnityObjectToClipPos(vtx);
-            // ★ 必ず「非ステレオ版」を使う（VRの左右ズレ・チラつき対策の核心）。
-            // ComputeScreenPos は Single-Pass(double-wide) VR だと横長テクスチャの
-            // 半分領域へ変換済みの UV を返す。その UV にフラグメント側の
-            // SC_DEPTH_UV（UnityStereoTransformScreenSpaceTex）を重ねると変換が
-            // 二重適用になり、深度の読み先が左右の目で別々にズレてしまう。
-            // さらに NDC 復元（uv*2-1）も壊れ、床/天井判定が左右で食い違う。
-            // 非ステレオ版なら常に「片目ローカル 0..1」となり、上記の約束と一致する。
+            // ★ 必ず非ステレオ版を使う: Single-Pass(double-wide) で ComputeScreenPos を使うと
+            //   SC_DEPTH_UV との二重変換で左右の深度読取と NDC 復元がズレてチラつく。
             o.screenPos = ComputeNonStereoScreenPos(o.pos);
             o.worldDir  = worldVtx - _WorldSpaceCameraPos;
             // 代表に描画を任せた繭は、ジャック以外では頂点を縮退させて何も描かない
@@ -941,10 +799,7 @@ Shader "mecaota/CocoonDecal"
             }
             return SC_VertTransform(v, true);
         }
-        // Pass 2（通常カメラの glue）用の頂点シェーダー。
-        // 鏡の中・グループの代表（まとめ繭あり、ジャック以外）・代表に任せた繭は、カメラとマテリアルだけで
-        // 決まる（画素ごとに変わらない）ので、フラグメントで discard する代わりに頂点で三角形を潰す。
-        // フラグメントが 1 つも出ないので、画面の結果は discard と同じで、処理だけが減る（2026-10-14）。
+        // Pass 2 用: ミラー内・非代表・まとめ繭ありの代表は画素不変のため頂点縮退させる。
         v2f_d vertGlue(appdata_d v)
         {
             bool jack;
@@ -1016,20 +871,9 @@ Shader "mecaota/CocoonDecal"
         }
         ENDCG
 
-        // ================= Pass 0/1: 視界ジャック＝包まれ演出（共通実装） =================
-        // ジャック中のみ描画。カメラを囲む繭の内壁（紡錘形楕円体）を「実寸の深度
-        // 付き」で描く（実体は SpiderCocoon_VisionJack.cginc / 本体シェーダーと共通）。
-        //   半径 = _RadiusFit × _JackRadius（実円筒より小さくできる）
-        //   半高 = _HeightFit × _JackStretch（閉じるまでの縦距離）
-        // ZTest LEqual ＋ 実深度の比較により、壁より手前にあるもの
-        // （自分のアバターの体・同じ繭の中の他プレイヤー）は遮られず見える。
-        // 壁より奥の世界は糸に覆われ、隙間からだけ覗ける＝「包まれている」見え方。
-        // 深度は濃い芯（不透明度 0.9 以上）だけが書く。半透明の膜や帯は深度を書かず、
-        // その奥の蜘蛛の巣や糸を隠さない。色パスも実深度で比較し、手前のものを守る。
-        // 色パスが引き続きステンシル bit128 を立て、後続の glue（Pass 2/3、ZTest Always で Z を
-        // 無視する）が壁の糸を上塗りしないようにする。壁より手前で glue 対象の
-        // 体表には Pass 2 が引き続き糸を描く（体も巻かれたまま包まれる）。
-        // Pass 0: 色とステンシルは書かず、芯の深度だけを先に記録する。
+        // ================= Pass 0/1: 視界ジャック＝包まれ演出 =================
+        // Pass 0 は濃い芯（不透明度 0.9 以上）の深度のみ記録し、Pass 1 が色とステンシル [_StencilRef] を描画。
+        // ZTest LEqual により壁より手前の自分の体等は見えたまま、後続 glue はステンシルで上塗りを防ぐ。
         Pass
         {
             Name "VISIONJACKDEPTH"
@@ -1137,15 +981,8 @@ Shader "mecaota/CocoonDecal"
             ZTest  Always
             Cull   Front
             Blend  SrcAlpha OneMinusSrcAlpha
-            // ジャック（bit128）が描かれた画素には描かない（＝ジャック優先。
-            // 同じシェーダーの別インスタンスが後から描かれても上書きできない）。
-            // 先に描かれた蜘蛛糸の芯（bit64）の画素にも描かない: ZTest Always なので、
-            // そのままだと体の手前を通る糸の上に glue を塗り、糸が繭の下へ潜って見える。
-            // （体の奥の糸は体の深度に負けて描かれず、ビットも立たないので glue は塗られる）
-            // 蜘蛛の体（bit16。Chaise の皮膚・spider.mat 系の体）が見えている画素にも描かない（同じ理由で、
-            // 被害者の手前にある蜘蛛の脚に奥の被害者ののりを塗らない）。
-            // Ref / ReadMask はマテリアル設定（_GlueStencilRef / _GlueStencilReadMask）。既定 0 / 208、
-            // Projector マスク併用時は 32 / 240（受け手ビット 32 が立つ画素だけに描く）。
+            // ジャック(128)・蜘蛛糸の芯(64)・蜘蛛の体(16)の画素は避ける（ZTest Always による上塗り防止）。
+            // Projector 併用時は _GlueStencilRef=32 / _GlueStencilReadMask=240。
             Stencil
             {
                 Ref      [_GlueStencilRef]
@@ -1209,12 +1046,7 @@ Shader "mecaota/CocoonDecal"
                 float3 boxHalf = SCG_BoxHalf();
                 float  T       = _GlueThickness;
 
-                // ==== 早い棄却（円柱の内外判定を、重い床判定と糸の厚みのループより先に）====
-                // この画素に体の繭を描けるのは、糸の面（見えている表面そのもの、その T 手前、
-                // または近傍の輪郭から作った点）が、円柱（単独。厚み T ぶん広げたもの）または
-                // 箱（代表）の中にあるときだけ。糸の面はどれも「この画素の視線上で、見えている表面より手前」にある。
-                // 視線の「表面より手前の部分」が円柱（箱）と交わらなければ体の繭は描けないため、
-                // 床判定（深度 4 タップ）と糸の厚みのループ（深度 24 タップ）の前に捨てる（手前の筒だけ別判定）。
+                // 早い棄却: 視線の表面より手前区間が円柱（代表は箱）と交わらない画素は、床判定・厚みループ前に捨てる。
                 float3 rayO = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1.0)).xyz;
                 float3 rayD = mul((float3x3)unity_WorldToObject, rayPerZ);   // 視線深度 1 m あたりのローカルの進み
                 bool reach;
@@ -1287,9 +1119,7 @@ Shader "mecaota/CocoonDecal"
                     if (onGlue) zShell = eyeZ - T;      // 前面の持ち上げ
 
                     float  zBox   = max(dot(boxW - _WorldSpaceCameraPos, camFwd), 0.05);
-                    // 片目の縦横比は射影行列から取る（m11/m00 = アスペクト比）。
-                    // _ScreenParams は Single-Pass(double-wide) VR で両目合計の幅を
-                    // 返すため、それで割ると左右の目でオフセット距離が狂う。
+                    // 片目アスペクト比は射影行列から取得（double-wide の _ScreenParams だと左右で狂う）。
                     float  aspect = abs(UNITY_MATRIX_P._m11 / UNITY_MATRIX_P._m00);
                     float  zStep  = max(T * 0.3, 0.02);   // 段差（輪郭）とみなす深度差
 
@@ -1313,12 +1143,7 @@ Shader "mecaota/CocoonDecal"
                         for (int di = 0; di < 8; ++di)
                         {
                             float cA = SC_GLUE_DIRS[di].x, sA = SC_GLUE_DIRS[di].y;
-                            // uvS は片目ローカル 0..1。画面外は「棄却」ではなく
-                            // 端へクランプしてサンプルする（mono のサンプラーの
-                            // エッジクランプと同じ連続的な劣化になり、棄却の有無と
-                            // いう二値差が左右の目で食い違ってチラつくのを防ぐ。
-                            // 上限 1-1px は double-wide で隣の目の先頭テクセルを
-                            // 踏まないため）。
+                            // 画面外は端へクランプ（二値棄却の左右差によるチラつき回避）。上限 1-1px は隣の目への越境防止。
                             float2 uvS = screenUV + float2(cA / aspect, sA) * rr;
                             uvS = clamp(uvS, 0.0, 1.0 - SC_EyeTexelSize());
 
@@ -1441,21 +1266,9 @@ Shader "mecaota/CocoonDecal"
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
-                // このパスはミラー内でのみ描く。鏡の外・ミラー内ジャック・まとめ繭ありの代表・
-                // 代表に任せた繭は、頂点シェーダー vertGlueMirror で三角形を潰すので、ここへは来ない。
-                // ミラー内ジャック時は重ねない。
-                // 既知の制限: _VisionJackInMirror=1 でミラー内ジャックが発火して
-                // いる間、鏡の中では壁の隙間から見える体表の glue が描かれない
-                // （直視では Pass 2 が体表に糸を描き続けるが、このパスは全体を
-                //   discard するため）。挙動を直視と完全一致させるには oblique
-                //   深度復元での glue 描画をこの分岐に実装する必要がある。
-                //   既定値（_VisionJackInMirror=0）では発生しない。
-
-                // ==== ミラーでも通常視点と同じ体表 glue ====
-                // ミラーカメラは自前の深度を持つが、鏡面に沿った斜交（oblique）投影の
-                // ため LinearEyeDepth は使えない。SC_EyeDepthOblique で視線深度を復元する。
-                // ボックス前面（Cull Back + ZTest LEqual）が描画キャンバスなので、
-                // 鏡内の柱・壁など手前の遮蔽物にはハードウェアZテストで正しく隠れる。
+                // ミラーは vertGlueMirror で限定。既知の制限: _VisionJackInMirror=1 発火中は
+                // 鏡内で壁越し体表の glue は描かれない（既定 0 では発生しない）。
+                // ミラーの斜交投影は LinearEyeDepth 不可のため SC_EyeDepthOblique で復元し、ZTest LEqual で遮蔽する。
                 float2 screenUV = i.screenPos.xy / max(i.screenPos.w, 1e-5);
                 float2 duv = SC_DEPTH_UV(screenUV);
                 float rawDepth = UNITY_SAMPLE_SCREENSPACE_TEXTURE(_CameraDepthTexture, duv).r;
@@ -1582,14 +1395,8 @@ Shader "mecaota/CocoonDecal"
             ENDCG
         }
 
-        // ================= Pass 6: 太さをそろえた繭（筒）の、繭プロジェクターの目印が無い画素 =================
-        // 繭プロジェクターと組む（_GlueStencilRef 32）と、Pass 2 / 3 は目印（ビット 32）のある画素にしか描けない。
-        // 筒は体の輪郭の外（脚の間・首の横の背景など）にも広がるので、目印の無い画素の筒はこのパスで描く。
-        // 筒は式で求めた形を、見えている面の深さと比べて手前の所だけ描くので、目印が無くても床・壁・他の人へ糸がにじまない。
-        // ステンシル: (stencil & _GlueStencilReadMask) == 0 = 目印 32 も、ジャック 128・糸の芯 64・蜘蛛の体 16 も無い画素。
-        //   目印のある画素は Pass 2 / 3 が「体の繭と筒の手前の方」を描くので、画素をちょうど分け合う。
-        // 通常の視点もミラーも、このパス 1 つで描く（深さはミラーの斜めの近クリップ面でも正しい SC_EyeDepthOblique で戻す）。
-        // 繭プロジェクターと組まない（_GlueStencilRef 0）ときは、Pass 2 / 3 が全部の画素で筒も描くので、頂点で潰す（vertGirth）。
+        // Pass 6: 繭プロジェクター併用時（_GlueStencilRef 32）に目印外の画素へ筒を描く。
+        // 深度比較で遮蔽判定し、通常・ミラー両対応（SC_EyeDepthOblique）。非併用時は頂点縮退。
         Pass
         {
             Name "EVEN_GIRTH"

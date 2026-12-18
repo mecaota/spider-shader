@@ -3,31 +3,10 @@ using UnityEngine;
 using VRC.SDKBase;
 
 /// <summary>
-/// 体の形に沿う繭（mecaota/CocoonBodyWrap の Body Wrap / Body Wrap Far モード）を
-/// プレイヤーの体に合わせて駆動する UdonSharp スクリプト（見た目のみ。プレイヤーの移動は拘束しない）。
-///
-/// しくみ:
-/// ・プレイヤーの足元（GetPosition / GetRotation）基準のローカル座標で 17 か所のボーン位置と
-///   太さ・高さ（_WrapHeight）・裾の広がり（_Hem）・巻きの進み具合（_WindProgress）を
-///   MaterialPropertyBlock で毎フレーム渡す。
-/// ・色・糸の太さ・質感などの Look / Shape プロパティは MaterialPropertyBlock で上書きしないため、
-///   マテリアルのインスペクタで調整した見た目がそのまま反映される。
-/// ・距離に応じた近景 / 遠景のメッシュ・マテリアル切り替え（ヒステリシス付き）に対応する。
-///
-/// 使い方:
-/// ・スクリプトを呼ばずに使うとき: Wrap Owner On Enable を ON にする（GameObject が有効な間、
-///   持ち主に自動で巻き付ける）。
-/// ・別の UdonSharp スクリプトから使うとき:
-///   - SetTarget(player, windProgress) / SetTargetById(playerId, windProgress) / SetWindProgress(windProgress) / SetHem(hem)
-///     （Auto Update ON の間、毎フレーム PostLateUpdate でボーンを追従する）
-///   - ApplyPose(player, windProgress, hem)
-///     （毎フレーム呼び出し側で明示的に更新したいとき。Auto Update を OFF にするか、同じフレームの重複更新は抑止される）
-///   - ClearTarget() で外す（Hide When Cleared が ON なら Renderer を非表示にする）。
-///
-/// 注意:
-/// ・_WrapHeight が 0 のまま描画されると頂点が NaN になるため、対象を設定するまでは Renderer を無効にする。
-/// ・Renderer の Batching Static と GPU Instancing は OFF にする。
-/// ・VRCShader.PropertyToID は _Udon 接頭辞のプロパティしか扱えないため、文字列キーで MaterialPropertyBlock を更新する。
+/// mecaota/CocoonBodyWrap（Body Wrap 系）のボーン追従と近遠 LOD を駆動するコンポーネント（見た目のみ）。
+/// プレイヤー足元基準のローカル座標で 17 ボーン・_WrapHeight・_Hem・_WindProgress を MaterialPropertyBlock へ渡す。
+/// _WrapHeight が 0 だと頂点が NaN になるため対象未設定時は Renderer を無効化する。Batching Static / GPU Instancing は無効必須。
+/// VRCShader.PropertyToID は _Udon 接頭辞のみ対応のため文字列キーを使用する。
 /// </summary>
 [DefaultExecutionOrder(100)]
 [UdonBehaviourSyncMode(BehaviourSyncMode.None)]

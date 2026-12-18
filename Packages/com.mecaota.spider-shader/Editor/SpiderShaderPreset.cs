@@ -7,17 +7,11 @@ using UnityEngine.Rendering;
 using PresetPart = SpiderCocoonShaderGUI.PresetPart;
 
 // =============================================================================
-// SpiderShaderPreset — lilToon のプリセットに相当する「マテリアル設定のひな形」。
+// SpiderShaderPreset — マテリアル設定プリセット（Editor 専用）。
 //
-//  ・1 アセット = 1 プリセット。対象シェーダーと、保存したプロパティの値を持つ。
-//  ・マテリアルのインスペクタ先頭の「プリセット」欄に、同じシェーダーの
-//    プリセットがカテゴリ別のボタンとして並び、押すと値がマテリアルに入る
-//    （Ctrl+Z で戻せる）。
-//  ・標準プリセットはパッケージの Presets フォルダに同梱。自分で保存した
-//    プリセットはプロジェクト内のどこに置いても自動で見つかる。
-//  ・どの値がどのグループに入るかは SpiderCocoonShaderGUI のカテゴリ表で決まる。
-//
-// ※ Editor 専用。ワールドのビルドには含まれない。
+//  ・1 アセット = 1 プリセット（対象シェーダーと保存プロパティ群を保持）。
+//  ・標準プリセットは Presets フォルダに同梱し、ユーザー作成アセットはプロジェクト全域から自動検出する。
+//  ・保存時のグループ分けは SpiderCocoonShaderGUI のカテゴリ定義に従う。
 // =============================================================================
 public class SpiderShaderPreset : ScriptableObject
 {
@@ -166,7 +160,7 @@ public class SpiderShaderPreset : ScriptableObject
             SpiderCocoonShaderGUI.SyncKeywords(m);
             EditorUtility.SetDirty(m);
         }
-        // 蜘蛛糸に当てたら、その質感を継承している巣・繭・繭デカールにも伝える
+        // 継承元（SpiderSilk）へ適用時は継承先マテリアルにも通知
         SpiderSilkLook.NotifyChanged(targets);
         return targets.Count;
     }
@@ -186,7 +180,7 @@ public class SpiderShaderPreset : ScriptableObject
     public bool Matches(Material m)
     {
         if (m == null || shader == null || m.shader != shader || ValueCount == 0) return false;
-        // プリセットの対象外になった値（蜘蛛の巣・繭・繭デカールの質感など）は比べない
+        // プリセット対象外プロパティ（継承先の質感など）は比較しない
         System.Func<string, bool> skip = n => !m.HasProperty(n) || !SpiderCocoonShaderGUI.TryGetPresetGroup(m.shader, n, out _, out _);
         foreach (var v in floats)
             if (!skip(v.name) && Mathf.Abs(m.GetFloat(v.name) - v.value) > 1e-4f) return false;

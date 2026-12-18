@@ -2,31 +2,9 @@ using UdonSharp;
 using UnityEngine;
 
 /// <summary>
-/// くっついた巻き付き繭（mecaota/CocoonDecal）を「同じ糸でまとめて巻かれた」
-/// 見え方で描かせる（見た目のみ）。
-///
-/// ・decals の各繭を箱の内接円筒とみなす。円筒は体より大きめに作ってあるので、
-///   半径に linkRadiusScale を掛けたものを「巻かれた手足の太さ」とみなし、その表面どうしが
-///   linkDistance 以内（＝くっついた）の繭を同じグループにまとめる
-///   （両手首を合わせる・手を胸に当てる・両足をそろえる等）
-/// ・初回は最大の繭を代表にし、結合中は代表を保持する。
-///   各部位の円筒と共有原点を渡し、代表だけが 1 つの厚い繭（まとめ繭）として連続した巻き模様を描く。
-///   まとめ繭はワールド座標の円筒と繭同士の接続部位から生成し、巻き方向は各部位の軸に滑らかに追従する。
-///   分離には距離の余裕を設け、境界で結合・分離が往復するのを抑える。
-/// ・followers（PlayerBoneConstraint など targetPlayerId を持つ追従器）を decals と同じ並びで
-///   設定すると、装着中の繭だけを、同じプレイヤーの繭どうしでまとめる
-///
-/// 負荷対策（登録数が多くても、見回り以外のフレームは表示中の繭だけを調べる。
-/// 表示中の繭どうしの総当たりは数の 2 乗で増えるので、1 人に 1 つの linker を置くのがよい）:
-/// ・全部の繭を調べ直す（新しく表示された繭を拾う）のは scanInterval 秒おきだけ
-///   （新しく表示された繭は、最大 scanInterval 秒だけ単独で描かれてからまとまる）
-/// ・それ以外のフレームは、表示中だった繭だけを測り直す（表示中が 2 つ未満なら何もしない）
-/// ・距離の総当たりは表示中の繭どうしだけ
-///
-/// 注意:
-/// ・円筒の式はシェーダーの CocoonDecal（箱の内接円筒）と一致させる
-/// ・追従器（既定の実行順 0、PostLateUpdate でボーン位置へ動く）より後に読むため、
-///   実行順を 100 にして PostLateUpdate で動く
+/// 近接した巻き付き繭（mecaota/CocoonDecal）をグループ化し、代表 1 つから連続したまとめ繭として描画する（見た目のみ）。
+/// 実行順 0 の追従スクリプトが PostLateUpdate で位置を更新した後に計算するため DefaultExecutionOrder(100) を指定する。
+/// 円筒判定式は CocoonDecal シェーダー（箱の内接円筒）と一致させている。
 /// </summary>
 [DefaultExecutionOrder(100)]
 [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
@@ -166,8 +144,7 @@ public class CocoonGroupLinker : UdonSharpBehaviour
                 // 代表はグループで一番大きい繭。同点は番号の小さい方
                 if (_volume[j] > _volume[anchor] || (_volume[j] == _volume[anchor] && j < anchor)) { anchor = j; }
             }
-            // Keep the existing representative while it remains in this group.
-            // Tiny scale/volume changes must not replace the winding coordinate frame.
+            // グループ残留中は代表を維持し、微小な体積変化で巻き基準座標系が切り替わらないようにする
             if (previousLead >= 0) anchor = previousLead;
             _nextGroup[i] = members >= 2 ? anchor : -1;
             int role = (members >= 2) ? ((anchor == i) ? 1 : -1) : 0;
@@ -248,8 +225,7 @@ public class CocoonGroupLinker : UdonSharpBehaviour
             wSum += w;
         }
         c0 /= Mathf.Max(wSum, 1e-12f);
-        // Unlike the bounding cylinder centre, this origin does not switch when
-        // another member becomes the highest/lowest end of the bounding box.
+        // バウンディング円筒中心と異なり、端の入れ替わりで原点が飛ばないよう体積加重平均を使う
         _mpb.SetVector("_GroupWrapOrigin", new Vector4(c0.x, c0.y, c0.z, 1f));
 
         float yMin = 1e9f;
@@ -305,7 +281,7 @@ public class CocoonGroupLinker : UdonSharpBehaviour
         float hy = Mathf.Abs(lc.y) + (half + margin) / Mathf.Max(Mathf.Abs(s.y), 1e-4f);
         float hz = Mathf.Abs(lc.z) + (rad + margin) / Mathf.Max(Mathf.Abs(s.z), 1e-4f);
         _mpb.SetVector("_GroupBoxHalf", new Vector4(Mathf.Max(hx, 0.5f), Mathf.Max(hy, 0.5f), Mathf.Max(hz, 0.5f), 0f));
-        // Match the vertex-expanded box in CPU culling (otherwise shells pop at screen edges).
+        // シェーダーの頂点膨張に localBounds を合わせ、画面端でのカリングを防ぐ
         Material material = decals[lead].sharedMaterial;
         float bulge = material.GetFloat("_GroupBulge");
         float padding = bulge > 0.0005f ? (Mathf.Max(material.GetFloat("_GlueThickness"), 0f) + bulge) * 1.3f : 0f;
@@ -395,7 +371,7 @@ public class CocoonGroupLinker : UdonSharpBehaviour
     {
         int a = Find(i);
         int b = Find(j);
-        // The shader has sixteen member slots. Keep additional parts in their own group.
+        // シェーダーのスロット上限（16）を超える部位は別グループに保つ
         if (a != b && _groupSize[a] + _groupSize[b] <= MaxMembers)
         {
             _root[b] = a;

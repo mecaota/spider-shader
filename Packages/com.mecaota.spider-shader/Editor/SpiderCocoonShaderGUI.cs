@@ -6,17 +6,16 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 // =============================================================================
-// 繭・繭デカール・蜘蛛糸・蜘蛛の巣・蜘蛛の巣ドレープ系・糸の網で共用のカスタムインスペクタ。
-// lilToon 風にカテゴリごとの折りたたみボックスで整理し、色分けして表示する。
-//   ・紫系「質感」: 蜘蛛糸の質感 21 項目（Editor/SpiderSilkLook.cs）。蜘蛛糸のマテリアルで
-//     決めて、巣・繭・繭デカール・蜘蛛の巣ドレープはそれを継承する（継承先では「蜘蛛糸の質感（継承）」欄に
-//     読み取り専用で出る）
-//   ・青系「共通」: 複数のシェーダーが同じ名前で持つ値（単位はシェーダーごとに違うこともある）
-//   ・オレンジ系「固有」: そのシェーダー専用の値
-// 先頭の「プリセット」欄（緑系）は SpiderShaderPresetPanel が描く。
+// SpiderSilk（継承元）および継承先 7 シェーダー（SpiderWeb / Cocoon / CocoonMesh /
+// CocoonDecal / CocoonBodyWrap / SpiderWebDrape / SpiderSilkNet）で共用のカスタムインスペクタ。
+// カテゴリごとの折りたたみボックスで整理し、色分けして表示する。
+//   ・紫系「質感」: 蜘蛛糸の質感 21 項目（Editor/SpiderSilkLook.cs）。SpiderSilk で決め、
+//     継承先 7 シェーダーはそれを継承する（継承先では「蜘蛛糸の質感（継承）」欄に読み取り専用で表示）
+//   ・青系「共通」: 複数シェーダーが同名で持つ値（単位はシェーダーごとに異なる場合あり）
+//   ・オレンジ系「固有」: 各シェーダー固有の値
+// 先頭の「プリセット」欄（緑系）は SpiderShaderPresetPanel が描画する。
 //
 // ※ Editor 専用スクリプト。ワールドのビルドには含まれない。
-//   このファイルを削除してもシェーダーは既定のインスペクタで動作する。
 // =============================================================================
 public class SpiderCocoonShaderGUI : ShaderGUI
 {
@@ -28,7 +27,7 @@ public class SpiderCocoonShaderGUI : ShaderGUI
     {
         public string   Title;
         public bool     Common;   // 複数のシェーダーが同じ名前で持つ値か（青系）
-        public bool     SilkLook; // 蜘蛛糸の質感（紫系。巣・繭・繭デカール・蜘蛛の巣ドレープでは継承して読み取り専用）
+        public bool     SilkLook; // 蜘蛛糸の質感（紫系。継承先 7 シェーダーでは継承して読み取り専用）
         public string   Require;  // このプロパティを持つシェーダーにだけ表示（null=常時）
         public string[] Props;
         public PresetPart Part;   // プリセット適用時の区分（既定は見た目）
@@ -45,7 +44,7 @@ public class SpiderCocoonShaderGUI : ShaderGUI
 
     private static readonly Category[] Categories =
     {
-        // ---- 質感（蜘蛛糸 → 巣・繭・繭デカール・蜘蛛の巣ドレープへ継承） ----
+        // ---- 質感（SpiderSilk → 継承先 7 シェーダーへ継承） ----
         new Category{ Title = SpiderSilkLook.GroupGoo,   SilkLook = true, Props = LookProps(SpiderSilkLook.GroupGoo) },
         new Category{ Title = SpiderSilkLook.GroupGloss, SilkLook = true, Props = LookProps(SpiderSilkLook.GroupGloss) },
         new Category{ Title = SpiderSilkLook.GroupToon,  SilkLook = true, Props = LookProps(SpiderSilkLook.GroupToon) },
@@ -217,8 +216,8 @@ public class SpiderCocoonShaderGUI : ShaderGUI
 
         var drawn = new HashSet<string>();
 
-        // 質感の継承: 巣・繭・繭デカール・蜘蛛の巣ドレープは継承元の欄（質感は読み取り専用でその中に表示）、
-        // 蜘蛛糸はこの質感を継承しているマテリアルの一覧
+        // 質感の継承: 継承先では継承元選択欄（質感は読み取り専用で内部表示）、
+        // 継承元（SpiderSilk）では継承しているマテリアルの一覧を表示
         var role = SpiderSilkLook.GetRole(((Material)materialEditor.target).shader);
         if (role == SpiderSilkLook.Role.Inheritor)
         {
@@ -305,15 +304,12 @@ public class SpiderCocoonShaderGUI : ShaderGUI
     }
 
     // -------------------------------------------------------------------------
-    // 数値のプロパティとシェーダーキーワードの同期（2026-10-14 軽量化）
-    //   繭デカールの表面の模様（_SurfaceStyle: 0 = 繭の帯 / 1 = 蜘蛛の巣ドレープ）は、シェーダーの中では
-    //   キーワード SC_SURFACE_NET で切り替える。実行時の if をやめて、使わない側の処理を
-    //   シェーダーから消すため（描画が少し軽くなる）。数値はインスペクタの表示・保存用で、
-    //   キーワードはこの関数が数値に合わせて付け外しする。インスペクタで値を変えたとき・表示したとき・
-    //   シェーダーを切り替えたとき・プリセットを当てたとき（SpiderShaderPreset.Apply）に呼ばれる。
-    //   スクリプトで _SurfaceStyle を変えるときは、この関数を呼ぶか、キーワードも一緒に変えること。
-    //   キーワードが無いマテリアルは 0（繭の帯）として描かれる。
-    // 戻り値: キーワードを変えたら true（呼び出し側で SetDirty する）
+    // 数値プロパティとシェーダーキーワードの同期
+    //   _SurfaceStyle（0=繭の帯 / 1=蜘蛛の巣ドレープ）は実行時分岐を避けるため SC_SURFACE_NET で、
+    //   _WrapMode は TS_FAR / TS_BUNDLE で切り替える。
+    //   OnGUI・ValidateMaterial・AssignNewShaderToMaterial・SpiderShaderPreset.Apply から呼ばれる。
+    //   スクリプトから数値を変更した際も、本メソッドを呼ぶかキーワードを揃えること。
+    //   戻り値: キーワードを変更したら true（呼び出し側で SetDirty する）
     // -------------------------------------------------------------------------
     public const string SurfaceNetKeyword     = "SC_SURFACE_NET";
     public const string BodyWrapFarKeyword    = "TS_FAR";
@@ -348,14 +344,10 @@ public class SpiderCocoonShaderGUI : ShaderGUI
     }
 
     // -------------------------------------------------------------------------
-    // シェーダー側の [Header(...)] は「Editor スクリプトが無い環境（標準
-    // インスペクタ）」向けのフォールバック用の見出し。カスタム GUI では
-    // 折りたたみボックスが見出しの役割を担うため、通常の ShaderProperty() で
-    // 描くと見出しが二重になる。そこで内部 API（MaterialPropertyHandler）に
-    // 反射でアクセスし、[Toggle] や [Enum] の描画ドロワーは活かしたまま
-    // [Header] などの装飾ドロワーだけをスキップして描画する。
-    // 反射が使えない Unity バージョンでは従来どおり ShaderProperty() へ
-    // フォールバック（見出しが重複表示されるだけで、機能は損なわれない）。
+    // シェーダー側の [Header(...)] は標準インスペクタ向けフォールバック。
+    // 本 GUI では折りたたみ見出しと二重になるため、内部 API（MaterialPropertyHandler）を
+    // リフレクションで参照し、[Toggle] / [Enum] の propertyDrawer のみを呼んで [Header] 等を省く。
+    // 反射不可の環境では ShaderProperty() にフォールバックする。
     // -------------------------------------------------------------------------
     private static readonly Dictionary<string, string> PropTooltips = new Dictionary<string, string>
     {
@@ -430,11 +422,9 @@ public class SpiderCocoonShaderGUI : ShaderGUI
     }
 
     // -------------------------------------------------------------------------
-    // プリセット（SpiderShaderPreset）用のグループ分け。
-    // 上のカテゴリ表をそのまま使い、1 カテゴリ = プリセット保存時の 1 チェック項目。
-    // カテゴリ表に無い表示プロパティは「その他（未分類）」にまとめる。
-    // インスペクタに出ない値（Udon が MaterialPropertyBlock で毎フレーム渡す
-    // 数など）は、カテゴリの Hidden に書いたもの以外は保存しない。
+    // プリセット（SpiderShaderPreset）用グループ分け
+    //   上のカテゴリ表を共有し、未分類の表示プロパティは「その他（未分類）」へまとめる。
+    //   非表示項目はカテゴリの Hidden に明示したもののみ保存する。
     // -------------------------------------------------------------------------
     internal const string OtherPresetGroup = "その他（未分類）";
 
@@ -462,7 +452,7 @@ public class SpiderCocoonShaderGUI : ShaderGUI
         group = null;
         part  = PresetPart.Look;
         if (shader == null || RuntimeOnlyProps.Contains(prop)) return false;
-        // 巣・繭・繭デカール・蜘蛛の巣ドレープの質感は継承元の蜘蛛糸マテリアルが決める（プリセットでは扱わない）
+        // 継承先シェーダーの質感は継承元の SpiderSilk マテリアルが決める（プリセット対象外）
         if (SpiderSilkLook.IsInheritedProperty(shader, prop)) return false;
         int index = shader.FindPropertyIndex(prop);
         if (index < 0) return false;

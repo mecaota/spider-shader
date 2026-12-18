@@ -3,32 +3,16 @@
 
 // ---------------------------------------------------------------------------
 // SpiderThread_Goo.cginc
-// 蜘蛛糸の「粘液モード」（SpiderSilk 専用）。
+// SpiderSilk の粘液モード専用（太い粘液束・融合膜・玉の距離場生成とシェーディング）。
+// 塗りは SpiderGoo_Shading.cginc を使用。
 //
-// 繊維を何十本も並べる通常モードと違い、帯の中に数本の太い「粘液の束」を
-// 距離場（SDF: 輪郭からの符号付き距離）で描く。アニメの“いとをはく”や
-// “蜘蛛の巣ドレープ”のような
-//   - ぬめっと丸い断面（トゥーン 2〜3 階調）
-//   - 束に沿って走る白いハイライトの筋（濡れた光沢）
-//   - 輪郭線
-//   - 束どうしが近づくと水かき状に融合する
-//   - 束の間に張った粘液の膜に穴が空き、穴と穴の間が糸になる
-//   - 太さがくびれたり膨らんだりする（粘液の玉）
-// を 1 パスで出す。
+// 座標前提（トレイル UV）:
+//   uv.x : 軌跡方向（Tile 時メートル単位で連続増加）
+//   uv.y : 帯幅方向 [0, 1]
+//   距離場の単位は帯幅（= 1）。x 方向距離が必要な膜穴のみ画面微分ベースの縦横比
+//   aspect = (1 x あたり m) / (1 y あたり m) で局所換算（三角形間の微差による継ぎ目防止のため座標自体には掛けない）。
 //
-// 座標の前提（トレイルの UV）:
-//   x = uv.x : 軌跡に沿った方向（Tile モードならメートル単位で連続増加）
-//   y = uv.y : 帯の幅方向 0..1
-//   距離場の単位は y（帯幅=1）。x 方向の距離が必要な所（膜の穴）だけ
-//   縦横比 aspect = (1 x あたりのメートル)/(1 y あたりのメートル) で換算する。
-//   ※ aspect は画面微分から三角形ごとに求めるので僅かにばらつく。x に掛けて
-//     「座標」にすると継ぎ目が出るため、局所的な距離の換算にだけ使う。
-//
-// 塗り（丸い断面・ハイライト・輪郭線・透け）は SpiderWeb と共通の
-// SpiderGoo_Shading.cginc。このファイルは帯の中の「形」を作る部分。
-//
-// 前提 include: SpiderCocoon_Noise → Common → Thread → Lighting
-//               → SpiderGoo_Shading（.shader 側）
+// 前提 include: SpiderCocoon_Noise → Common → Thread → Lighting → SpiderGoo_Shading
 // ---------------------------------------------------------------------------
 
 #define STG_MAX_STRANDS 4
@@ -53,7 +37,7 @@ float  _GooWebHole;       // 穴の開き具合 0..1（大きいほど穴が広�
 // ---- 糸だけの見た目（色・陰影・光沢は質感 = SpiderSilk_Look.cginc） ----
 // _GooFiberMix : 粘液の中に透ける繊維の濃さ（宣言は SpiderCocoon_Common.cginc）
 
-// 2 オクターブの value noise（-1..1）。粘液の蛇行を自然にするための揺らぎ。
+// 2 オクターブ 1D バリューノイズ [-1, 1]
 float STG_Noise2(float x, float seed)
 {
     float n = SC_ValueNoise1(x + seed) * 0.667
@@ -61,14 +45,11 @@ float STG_Noise2(float x, float seed)
     return n * 2.0 - 1.0;
 }
 
-// 粘液の距離場を評価する。
-//   uv      : 揺れ適用後の UV
-//   aspect  : (uv.x 1 あたりのメートル)/(uv.y 1 あたりのメートル)
-//   tailT   : 尻尾度 0..1（頂点アルファ由来。1 に近いほど引き伸ばされて細い）
-// 出力:
-//   dist    : 符号付き距離（負=粘液の中）。単位は帯幅
-//   grad    : 輪郭の外向き方向（x=軌跡方向, y=幅方向）。断面の法線に使う
-//   radius  : その場所の束の半径（輪郭からの深さを 0..1 に正規化するため）
+// 粘液距離場評価。
+//   uv     : 揺れ適用済み UV
+//   aspect : (uv.x 1 あたり m) / (uv.y 1 あたり m)
+//   tailT  : 尻尾度 [0, 1]（頂点アルファ由来。1 ほど細く引き伸ばす）
+// 出力: dist（符号付き距離・負=内側・帯幅単位）, grad（輪郭外向き）, radius（束半径）
 void STG_GooField(float2 uv, float aspect, float tailT,
                   out float dist, out float2 grad, out float radius)
 {
@@ -127,11 +108,7 @@ void STG_GooField(float2 uv, float aspect, float tailT,
         }
     }
 
-    // ---- 束の間に張った、穴の空いた粘液の膜 ----
-    // 「膜 = 全面が粘液、そこへ丸い穴をランダムに空ける」と考える。穴は格子の
-    // 各セルに 1 個ずつ（位置と大きさはハッシュでばらす）。穴どうしの間に
-    // 残った部分が、太さの不揃いな糸と、3 つの穴に囲まれた粘着だまりになる。
-    // 穴の SDF = (穴の中心までの距離) - (穴の半径)。膜の SDF はその符号反転。
+    // ---- 束間の多孔膜（セル単位の円形穴を smooth-min 結合し符号反転で膜化） ----
     if (n > 1 && webAmt > 0.001)
     {
         float cLo = centers[0], cHi = centers[0];
@@ -191,18 +168,17 @@ void STG_GooField(float2 uv, float aspect, float tailT,
     grad = (gl > 1e-4) ? grad / gl : float2(0.0, 1.0);
 }
 
-// 粘液モードのシェーディング。戻り値は straight alpha（割り戻し不要）。
-//   uv       : 揺れ適用後の UV
-//   seed     : トレイルごとの乱数 0..1（無ければ 0）
-//   N, T, B  : カメラ正対の法線 / 軌跡方向 / 幅方向（ワールド）
-//   aspect   : STG_GooField と同じ縦横比
-//   vcolA    : 頂点アルファ（尻尾度の算出に使う）
+// 粘液モードシェーディング（戻り値は straight alpha）。
+//   uv       : 揺れ適用済み UV
+//   seed     : トレイル別乱数 [0, 1]（無指定時 0）
+//   N, T, B  : カメラ正対法線 / 軌跡方向 / 幅方向（ワールド）
+//   aspect   : STG_GooField と同一の縦横比
+//   vcolA    : 頂点アルファ（尻尾度算出用）
 fixed4 STG_ShadeGoo(float2 uv, float seed, float3 N, float3 T, float3 B, float3 worldPos,
                     float aspect, float vcolA)
 {
     float tailT = saturate(1.0 - vcolA);
-    // トレイルごとの乱数で模様の位相をずらす（連射した糸が同じ模様の縞に見えないように）。
-    // uv.x は以降ノイズの入力にしか使わないので、定数を足してもよい。
+    // トレイル別シードで位相をずらす（以降はノイズ入力のみのため加算しても安全）
     uv.x += seed * 61.7;
 
     float  d, r;
@@ -215,9 +191,7 @@ fixed4 STG_ShadeGoo(float2 uv, float seed, float3 N, float3 T, float3 B, float3 
     float3 L   = STG_GooLightDir();
     float3 col = STG_GooBaseColor(s, N, L);
 
-    // ---- 粘液の中に透ける繊維（束に沿って走る細い筋）----
-    // 束の断面位置 0..1 を y 座標にして繊維パターンを評価するので、
-    // 繊維は束の蛇行・くびれに沿って曲がる。
+    // ---- 粘液内部の繊維筋（断面位置 0..1 を y に写像し束の蛇行・くびれに追従） ----
     float  sAcr  = 0.5 + 0.5 * s.q * g.y;
     float2 fuv   = float2(uv.x, sAcr);
     float2 aaF   = float2(fwidth(fuv.x), fwidth(fuv.y));
@@ -229,8 +203,7 @@ fixed4 STG_ShadeGoo(float2 uv, float seed, float3 N, float3 T, float3 B, float3 
     fiber *= _GooFiberMix * s.core;                       // 輪郭付近では繊維を消す
     col = lerp(col, col * _GooShadowColor.rgb, fiber);    // 影色寄りの筋として沈める
 
-    // ハイライトを所々で途切れさせるノイズ。玉と同じ速さで流し、uv.y も混ぜて
-    // 束ごとに途切れる位置をずらす（全部の束で同じ所が切れると不自然）。
+    // ハイライト途切れノイズ（玉と同じ流速で流し、uv.y で束ごとに位相をずらす）
     float gbn = SC_ValueNoise1((uv.x - _Time.y * _GooFlow) * _GooBeadFreq * 1.7
                                + uv.y * 5.3 + 3.3);
 

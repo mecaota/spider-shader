@@ -3,48 +3,26 @@
 
 // ---------------------------------------------------------------------------
 // SpiderCocoon_VisionJack.cginc
-// 視界ジャック＝「包まれ演出」の共通実装。
-// カメラ（VRでは両目の中点）がオブジェクトの内側に入ったら、オブジェクトを
-// 中心とした「上下が閉じた紡錘形（楕円体）の繭の内壁」を実寸の深度付きで描く。
-// 本体 Cocoon.shader と CocoonDecal.shader の両方がこれを使う。
+// 視界ジャック（包まれ演出）の共通実装（Cocoon.shader / CocoonDecal.shader）。
 //
-// ★ 旧実装との違い（描画順・深度の扱い）:
-//   旧: 深度を近クリップ面に書き ZTest Always → 視界を完全に乗っ取り、
-//       自分のアバターの体さえ糸の壁の裏へ消えていた。
-//   新: 内壁の「実際の深度」を SV_Depth に書き ZTest LEqual → 内壁は
-//       ワールドに実在する壁として振る舞う。
-//       - 壁より手前のもの（自分の体・同じ繭の中の他プレイヤー等）は
-//         ハードウェアZテストで壁に勝ち、遮られず普通に見える
-//       - 壁より奥の世界は糸に覆われ、糸の隙間からだけ覗ける
-//       → 「視界を奪われる」ではなく「繭に包まれている」見え方になる。
+// 仕様・深度契約:
+//   - カメラ（VR は両目の中点）がオブジェクト空間円筒内に入ると、紡錘形楕円体の内壁を
+//     実深度 SV_Depth + ZTest LEqual で描画し、壁より手前の自分の体等をハードウェア Z テストで保護。
+//   - 深度パス: ColorMask 0 / ZWrite On / Cull Front。SC_JACK_DEPTH_SOLID_ALPHA 以上のみ深度書込（ステンシル不書込）。
+//   - 色パス  : ZWrite Off / ZTest LEqual / Cull Front / Stencil [_StencilRef]（既定 128）Replace。
+//   - 頂点    : 発火時はメッシュ ×100 拡大（近クリップ穴空き防止）、非発火時は縮退。
 //
-// 使い方（両シェーダー共通のパス構成）:
-//   深度パス: ColorMask 0 / ZWrite On / ZTest LEqual / Cull Front。ステンシルは書かない。
-//   不透明度が SC_JACK_DEPTH_SOLID_ALPHA 以上の芯だけ深度を書き、半透明部の奥の巣や糸を隠さない。
-//   色パス: ZWrite Off / ZTest LEqual / Cull Front / Blend SrcAlpha OneMinusSrcAlpha
-//   色パスで引き続き Stencil [_StencilRef]（既定128）Replace
-//   （後続の glue パスがジャック画素を上塗りしない目印。他シェーダーと衝突
-//     したらマテリアルで付け替え可能。本体・デカールで同値に揃えること）
-//   頂点: 発火中はメッシュを×100拡大（壁が近クリップ面に切られて画面に
-//         穴が開くのを防ぐ）。非発火時は縮退させフラグメント自体を出さない。
-//   両フラグメントで SC_VisionJackWallShade() の色と実深度を使い、深度パスだけ芯未満を clip。
-//
-// 前提 include（.shader 側でこの順に読み込むこと）:
-//   Noise → Common（SC_IsInMirror / SC_MonoCameraPos / uniforms）
-//         → Thread → Lighting → Compose → SpiderGoo_Shading
-//         → SpiderCocoon_Goo（SC_ShadeCocoonAt）→ 本ファイル
+// 前提 include: SpiderCocoon_Noise → Common（SC_IsInMirror / SC_MonoCameraPos）→ Thread → Lighting
+//               → SpiderGoo_Shading → SpiderCocoon_Goo（SC_ShadeCocoonAt / SC_CocoonAlphaAt）→ 本ファイル
+//               （Cocoon.shader は SpiderCocoon_Core.cginc 経由）
 // ---------------------------------------------------------------------------
 
 // 内壁の深度を書く不透明度の境目。0.9 未満の膜や帯は（ほぼ不透明に見える膜もこの範囲）、奥の蜘蛛の巣や糸を遮らない。
 #define SC_JACK_DEPTH_SOLID_ALPHA 0.9
 
-// 発火判定。radius / height はオブジェクト空間の円筒しきい値
-// （軸からの距離 < radius かつ |y| < height で発火）。
-// ★ 判定は SC_MonoCameraPos（VRでは両目の中点）で行う。目ごとのカメラ位置で
-//   判定すると、境界付近で左目だけ発火して左右の表示が食い違うため。
-//   既知の制限: VRChat のミラーは目ごとに別の反射カメラで mono 描画されるため、
-//   _VisionJackInMirror=1 かつ反射カメラ位置が境界を跨いだ瞬間だけは
-//   鏡の中の左右がずれ得る（既定値 0 では発生しない）。
+// 発火判定（radius / height はオブジェクト空間の円筒しきい値）。
+// ステレオ両目での判定不一致を防ぐため SC_MonoCameraPos を使用。
+// 制限: ミラーは目別反射カメラでモノ描画されるため _VisionJackInMirror=1 かつ境界跨ぎ時は左右差が生じ得る。
 bool SC_VisionJackActiveEx(float radius, float height)
 {
     if (_VisionJackEnable < 0.5) return false;
@@ -95,18 +73,9 @@ void SC_VisionJackWallHit(float3 worldDir, float wallRadius, float wallHalfHeigh
     float3 os = float3(o.x / A, o.y / B, o.z / A);
     float3 ds = float3(d.x / A, d.y / B, d.z / A);
 
-    // 原点の引き込み: 内壁が発火判定より小さいため、カメラが楕円体の外
-    // （または縁ぎりぎり）に居ることがある。その場合も内側へ寄せて、
-    // 常に「内側から奥壁を見る」状態を保証する。
-    // ★ 引き込み量は「中央カメラ（両目の中点）」基準で平行移動として求め、
-    //   左右の目へ同一に適用する。目ごとに独立へ引き込むと、左右の目が
-    //   「異なるワールド位置の壁」を復元してしまい、両眼視野闘争が起きる。
-    //   平行移動なら IPD（両目の間隔）ベクトルが保存され、立体視が保たれる。
-    // ★ 引き込み目標は「共通平行移動後に両目とも球内（余白 0.98）へ収まる」
-    //   ことを保証するため、球正規化空間での半IPD ぶんだけ内側へ強める。
-    //   （壁が小さいほど正規化空間での IPD は大きくなる。固定目標 0.85 だと
-    //     壁のワールド半径が約0.25m を下回る現実的な設定で片目が球外に残り、
-    //     下の per-eye 最終保険が発動して IPD が崩れてしまう）
+    // 原点引き込み: カメラが楕円体境界外・境界付近に居る場合も内側から奥壁を見る状態を保証。
+    // 両眼視野闘争を防ぐためモノラル中央カメラ基準で共通平行移動量を求め左右目へ同一適用し IPD を保存。
+    // 目標半径は正規化球空間の半 IPD 分だけ 0.98 から引き、小型壁でも両目が球内へ収まるよう調整。
     float target = 0.85;
 #if defined(USING_STEREO_MATRICES)
     float3 ipdW = unity_StereoWorldSpaceCameraPos[1].xyz - unity_StereoWorldSpaceCameraPos[0].xyz;
@@ -119,9 +88,7 @@ void SC_VisionJackWallHit(float3 worldDir, float wallRadius, float wallHalfHeigh
     float  cLen = length(osC);
     if (cLen > target) os += osC * (target / cLen) - osC;
 
-    // 最終保険: 壁が極端に小さく（球空間の半IPD が 0.9 超＝壁半径が数cm級）、
-    // 上の適応目標でも片目が球の外に残る縮退時のみ、その目を球内へ寄せる。
-    // 通常〜小型の壁では上の IPD 適応により到達しない。
+    // 最終保険: 球空間半 IPD > 0.9 の極小壁のみ、球外へ残った目を個別クランプ
     float osLen = length(os);
     if (osLen > 0.98) os *= 0.98 / osLen;
 
@@ -134,10 +101,7 @@ void SC_VisionJackWallHit(float3 worldDir, float wallRadius, float wallHalfHeigh
     float3 lp = oc + d * t;
     float3 wp = mul(unity_ObjectToWorld, float4(lp, 1.0)).xyz;
 
-    // ★ 壁の実深度をZバッファ値へ変換して書き出す（包まれ演出の核心）。
-    // 原点引き込み中は壁の交差点がカメラの真横〜後ろに来ることがある
-    // （clip.w ≤ 0）。その画素は「顔に糸が張り付いている」状態なので
-    // 最前面（近クリップ値）として扱う。
+    // 原点引き込みで交点がカメラ後方（clip.w <= 0）に来た場合は最前面へクランプ
     outDepth = SC_ClipDepth(wp);
 
     // 楕円体の内向き法線（勾配ベース。ローカル→ワールドへ方向変換）
@@ -161,9 +125,7 @@ fixed4 SC_VisionJackWallShade(float3 worldDir, float wallRadius, float wallHalfH
     return SC_ShadeCocoonAt(lp, wp, -nW);
 }
 
-// 深度パス用（2026-10-14 軽量化）: 内壁のこの画素が「芯」（不透明度 SC_JACK_DEPTH_SOLID_ALPHA 以上）かを返す。
-// 色と光は計算せず、不透明度だけを色パスと同じ式で求める。重ねた層の途中で芯と決まれば残りの層を省く
-// （SpiderCocoon_Goo.cginc の SC_CocoonAlphaAt）。深度（outDepth）は色パスと同じ値。
+// 深度パス用: 内壁画素が SC_JACK_DEPTH_SOLID_ALPHA 以上かを判定（色・光省略、早期打ち切り付き）。
 bool SC_VisionJackWallSolid(float3 worldDir, float wallRadius, float wallHalfHeight,
                             out float outDepth)
 {

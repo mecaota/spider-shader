@@ -1,62 +1,16 @@
 // =============================================================================
-// CocoonProjector.shader — 繭プロジェクターシェーダー（Projector で「繭の受け手」ビットをステンシルに書く）(VRChat / Built-in RP)
+// CocoonProjector.shader — 繭プロジェクター用マスクシェーダー (VRChat / Unity 6000.0 / Built-in RP)
 //
-//  色を一切描かないシェーダー（ColorMask 0）。Unity の Projector コンポーネントは
-//  「視錐台に入ったレンダラーを、Projector のマテリアルでもう一度描く」部品なので、
-//  Projector の Ignore Layers で Player / PlayerLocal / MirrorReflection 以外を除外すると、
-//  アバターのメッシュだけがこのマテリアルで描き直される。そのとき、見えている画素の
-//  ステンシルに受け手ビット（既定 32）を立てるのが唯一の仕事。
-//
-//  繭そのものを描くのは従来どおり CocoonDecal（Pass 2/3）。そちらの
-//  Stencil を Glue Stencil Ref 32 / ReadMask 240（受け手ビットあり・ジャック 128 と
-//  糸の芯 64 と蜘蛛の体 16 なし。2026-10-14 に 224 から変更）にすると、
-//  床・壁・木・ピックアップには構造的に繭が出なくなる。
-//
-//  ★ 誰のアバターか（_OwnerMode = 1）:
-//     Projector のパスでは unity_ObjectToWorld が「描き直されている相手（受け手）」の
-//     行列になる。その平行移動成分（受け手レンダラーの原点。アバターのメッシュは
-//     ルート直下＝足元か、SkinnedMeshRenderer の rootBone＝腰にあることが多い）を
-//     被害者のルート（足元）/ 腰と比べ、遠ければ頂点を縮退させて何も描かない。
-//     装着物（骨の下の MeshRenderer）は、原点が被害者の頭・胸・両手・両足の点
-//     （_OwnerPt0〜5、Udon が骨の位置を渡す）のどれかに近ければ受け入れる。
-//     以前の「原点が Projector の視錐台の中なら受け入れる」判定は廃止した
-//     （隣に立つ人のアバター全体が受け入れられてしまうため）。
-//     判定はドロー単位で一定なので頂点シェーダーで行う（フラグメントを 1 つも出さない）。
-//
-//  ★ 糸の厚みぶんの膨張（_Inflate）:
-//     デカールは輪郭の外 _GlueThickness 以内の背景画素にも糸を盛る（左右の脚が
-//     つながって見える）。マスクも同じ幅だけ外へ広げるため、頂点を「カメラ側へ向けた
-//     法線」方向に _Inflate だけ動かす。ZTest LEqual なので膨らませた面は実メッシュの
-//     手前に来てテストに通り、手前の柱・壁・他人には負ける（そこには立たない）。
-//     裏面（髪カード・スカートの内側）も同じ向きに膨らむよう Cull Off にしてある。
-//
-//  ★ 手前の物で切る（_OccluderCut、2026-10-23）:
-//     膨らませた面は実メッシュより _Inflate だけ手前にあるので、そのすき間に入った物
-//     （腰に置いた手、胸の前で組んだ腕、触れている他人の手など）にも印が立ってしまう。
-//     そこで各画素で _CameraDepthTexture（繭デカールと同じ深度テクスチャ）を読み、
-//     見えている面が「膨らませる前の体の位置」より _OccluderTolerance 以上手前なら印を立てない。
-//     体の面そのもの（深さがほぼ同じ）と、輪郭の外の背景（深さが奥）には今までどおり立つ。
-//     判定は Projector ごとに閉じているので、Projector を重ねても互いの印を消さない。
-//     深度の読み方（VR の両目・ミラーの斜めの近クリップ面）は CocoonDecal と同じ書き方にしてある。
-//
-//  ★ 体全体だけ（2026-10-25）:
-//     2026-10-23 に入れた「17 部位から繭を付ける部位を選ぶ」機能は外した。手足は大きく動くので、
-//     骨から作る部位の円柱から外れて、繭が切れたりはみ出したりするため。いつも所有者の体全体に印を立てる。
-//
-//  ★ セットアップ:
-//     - Projector: Orthographic、被害者に追従（Udon）、Ignore Layers = Player 系以外すべて、
-//       GameObject のレイヤーは Default（ミラーが映すレイヤー）。
-//     - マテリアルは Projector ごとに distinct（共有すると全員が同じ所有者になる）。
-//     - Udon は _OwnerRoot / _OwnerHips / _OwnerPt0〜5 を毎フレーム Material.SetVector するだけ
-//       （Projector コンポーネントの設定は Udon から変えられない）。
-//     - 描画順はマテリアルの Queue（Transparent-100 = 2900）で、アバター（2000〜2460）の後、
-//       蜘蛛糸の芯（2990）・繭デカール（3000）の前に並ぶ想定。Frame Debugger で確認する。
-//
-//  ★ 制約:
-//     - IgnoreProjector=True のアバターマテリアル（Standard Fade/Transparent 等）には立たない。
-//     - Queue 3000 以降でステンシルを Replace するアバター部位ではビットが消える（その部位に繭が出ない）。
-//     - LQ ミラー（Default を映さない反射マスク）の中では繭が出ない。
-//     - Quest は深度デカール自体が非対応（PC 専用）。SPS-I では片目に出ない Unity の既知問題あり。
+//  用途: 色を描かず（ColorMask 0）、捕まった本人のアバター画素にのみ受け手ステンシル（既定 32）を設定。
+//  判定と膨張: 頂点で所有者原点（_OwnerRoot/_OwnerHips/_OwnerPt0..5）を判定し、法線を視線側へ _Inflate 膨張。
+//              フラグメントでは _CameraDepthTexture で手前の遮蔽物を除外（_OccluderCut）。
+//  パス構成（Queue: Transparent-100 = 2900, DisableBatching: True）:
+//    Pass 0 RECEIVERMASK : ステンシル書込のみ（デバッグ時のみ緑描画）
+//  セットアップ要点:
+//    - Orthographic Projector（Ignore Layers = Player/PlayerLocal/MirrorReflection 以外、Layer = Default）
+//    - Projector ごとに専用マテリアルを用意し、Udon で _OwnerRoot/_OwnerHips/_OwnerPt0..5 を毎フレーム更新
+//    - 繭デカール側は _GlueStencilRef = 32 / _GlueStencilReadMask = 240 に設定
+//  前提: PC 専用（深度テクスチャ必須、SPS-I 片目未描画の Unity 制約あり）。IgnoreProjector=True 部位は非対象。
 // =============================================================================
 Shader "mecaota/CocoonProjector"
 {

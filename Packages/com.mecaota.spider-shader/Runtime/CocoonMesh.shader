@@ -1,8 +1,13 @@
 // =============================================================================
-// CocoonMesh.shader — 通常メッシュ向けの繭シェーダー (VRChat / Built-in RP)
+// CocoonMesh.shader — 通常メッシュ向けの繭シェーダー (VRChat / Unity 6000.0 / Built-in RP)
 //
-//  MeshRenderer 自体の表面へ、UV ではなくオブジェクト空間座標で繭デカールと
-//  同じ粘液の帯・巻きアニメ（_WindProgress）を描く（深度テクスチャ不要。内壁と外側の 2 パス）。
+//  用途: MeshRenderer の表面そのものにオブジェクト空間で粘液の帯・巻きアニメを描画。
+//  座標規約: オブジェクト空間 Y×_AxisScale でデカール箱ローカル（y ∈ [-0.5, 0.5]）へ整合。
+//            上下の平らなふた面は描画しない。質感 21 項目は SpiderSilk から継承。
+//  パス構成（Queue: Transparent, DisableBatching: True）:
+//    Pass 0 FORWARD_INNER : 筒の内壁（Cull Front）を内向き法線・逆層順で先に描画
+//    Pass 1 FORWARD       : 筒の外側（Cull Back）を後から描画
+//  前提: 深度テクスチャ不要。Batching Static OFF 必須（DisableBatching 指定済み）。
 // =============================================================================
 Shader "mecaota/CocoonMesh"
 {

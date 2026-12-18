@@ -1,21 +1,20 @@
 // =============================================================================
-// SpiderSilkNet.shader — 糸の網シェーダー（不規則な網の籠・張り巣）（PC / Unity 2022.3 / Built-in RP）
+// SpiderSilkNet.shader — 糸の網シェーダー (PC / Unity 6000.0 / Built-in RP)
 //
-//  籠の穴の大小の混在（絵柄「籠目」）と、不規則な張り巣（絵柄「張り巣」）を描く。
-//  網の形は Editor で距離の画像に焼いてあり（Editor/SilkNet、データ版 4）、実行時は画像を読んで
-//  蜘蛛糸と同じ粘液の塗りで平らな 2 色に塗るだけ。実行時に網の形は計算しない。
-//  処理の本体と説明は CGINC/SpiderSilkNet_Core.cginc。
-//
-//  ・パスは 3 つ: 深度（芯だけ）→ 裏向きの面（Cull Front）→ 表向きの面（Cull Back）。
-//  ・Queue 3000。ステンシルは読まない・書かない。深度は深度のパスだけが書く。
-//  ・質感 21 項目は蜘蛛糸（SpiderSilk）から継承する（名前・型・範囲・既定値・属性を一致させる）。
-//  ・体に沿わせる変形はキーワード _NET_DRAPE（SpiderWeb と同じ _Drape* の契約）。
+//  用途: Editor で焼いた 2DArray（距離・補助・被覆率）から籠目・不規則張り巣を描画（SpiderSilkNet_Core.cginc）。
+//  座標規約: 平面/籠 UV 基準。籠内外判定と奥壁距離判定のためオブジェクト座標を使用。
+//            体への覆いかぶさり変形はキーワード _NET_DRAPE（_Drape*）。質感 21 項目は SpiderSilk から継承。
+//  パス構成（Queue: Transparent, DisableBatching: True）:
+//    Pass 0 DEPTHSOLID : 芯（不透明度 0.5 以上）の深度書込
+//    Pass 1 BACK       : 裏面（Cull Front）の描画
+//    Pass 2 FRONT      : 表面（Cull Back）の描画
+//  前提: PC 専用（Texture2DArray 使用）。ステンシル不使用。Static バッチング無効。
 // =============================================================================
 Shader "mecaota/SpiderSilkNet"
 {
     Properties
     {
-        // ※ 質感（Look）21 個は、蜘蛛糸・蜘蛛の巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網で
+        // ※ 質感（Look）21 個は 8 シェーダー（蜘蛛糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ・糸の網）で
         //   名前・型・範囲・既定値を完全一致させる（一覧: Editor/SpiderSilkLook.cs、宣言: CGINC/SpiderSilk_Look.cginc）。
         //   糸の網ではこの値を「継承元の蜘蛛糸マテリアル」から受け継ぐ。
         // カテゴリ分けは CustomEditor（SpiderCocoonShaderGUI）が担当。
