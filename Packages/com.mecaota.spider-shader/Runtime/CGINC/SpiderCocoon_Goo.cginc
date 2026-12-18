@@ -150,9 +150,7 @@ fixed4 SC_CompositeGooUnclippedStopEx(float2 uv, float3 N, float3 T, float3 B, f
         float  grp      = (float)((uli + 1u) >> 1);            // 0,1,1,2,2,...
         float  side     = ((uli & 1u) == 1u) ? 1.0 : -1.0;     // 奇数=+ 偶数=-
         float  lf       = side * grp;
-        float  angle    = _FiberAngle + lf * _LayerAngleStep;
-        float  cxRaw    = tan(radians(clamp(angle, -89.0, 89.0)));
-        float  cx       = snapCx ? round(cxRaw * cy) : cxRaw;
+        float  cx       = SCG_LayerCx(lr, cy, snapCx);
         float2 off      = float2(_LayerPosStepX, _LayerPosStepY) * lf;
         float  seed     = (float)lr * 19.0 + 3.0;
         float  denom    = max((float)(Lc - 1), 1.0);

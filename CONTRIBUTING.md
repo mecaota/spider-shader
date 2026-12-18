@@ -13,6 +13,7 @@ Packages/com.mecaota.spider-shader/   パッケージ本体（VCC で配布さ�
   package.json                        VPM パッケージの定義（バージョンは Bump Version の PR で上げる）
   README.md                           パッケージ内の入口（docs/ へのリンクのみ）
   Runtime/                            シェーダー（*.shader）と共通コード（CGINC/*.cginc）
+    CocoonBodyWrap/                   体に沿う繭・束ね巻きの Udon（SpiderCocoonBodyWrapDriver・SpiderCocoonBoneBundleDriver）とマテリアル・メッシュ・プレハブ
     CocoonGroupLinker/                繭のまとめ描きの Udon
     CocoonProjectorMask/              繭プロジェクターを駆動する Udon（SpiderCocoonProjectorMaskDriver）
     SurfaceContactDeformer/           接触追従の変形の Udon
@@ -40,18 +41,19 @@ Website/                              配布ページのテンプレート
 
 | CGINC | 役割 | 使うシェーダー |
 |---|---|---|
-| `SpiderSilk_Look.cginc` | 質感 21 項目の uniform 宣言（**宣言はここだけ**） | 繭プロジェクターを除く 6 シェーダー（`SpiderCocoon_Common` / `SpiderGoo_Shading` 経由） |
-| `SpiderGoo_Shading.cginc` | 粘液の塗り（丸い断面・トゥーン・ハイライト・輪郭線・透け） | 糸・蜘蛛の巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網 |
-| `SpiderCocoon_Common.cginc` / `SpiderCocoon_Noise.cginc` / `SpiderCocoon_Thread.cginc` / `SpiderCocoon_Lighting.cginc` | 共通の uniform・ノイズ・糸の位相・リムライト・揺れ | 糸・蜘蛛の巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網 |
-| `SpiderCocoon_Compose.cginc` | 乾いた糸のレイヤー合成（`SC_CompositeLayers`） | 蜘蛛糸（乾いた糸モード）。繭・繭デカールは include のみ |
+| `SpiderSilk_Look.cginc` | 質感 21 項目の uniform 宣言（**宣言はここだけ**） | 繭プロジェクターを除く全 8 シェーダー（`SpiderCocoon_Common` / `SpiderGoo_Shading` 経由） |
+| `SpiderCocoon_Core.cginc` | 繭系シェーダー共通の標準 include スタック | 繭・繭メッシュ・体に沿う繭（CocoonBodyWrap） |
+| `SpiderGoo_Shading.cginc` | 粘液の塗り（丸い断面・トゥーン・ハイライト・輪郭線・透け） | 糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ・糸の網 |
+| `SpiderCocoon_Common.cginc` / `SpiderCocoon_Noise.cginc` / `SpiderCocoon_Thread.cginc` / `SpiderCocoon_Lighting.cginc` | 共通の uniform・ノイズ・糸の位相・リムライト・陰影・揺れ | 糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ・糸の網 |
+| `SpiderCocoon_Compose.cginc` | 乾いた糸のレイヤー合成（`SC_CompositeLayers`） | 蜘蛛糸（乾いた糸モード）。繭系シェーダーは使用しない |
 | `SpiderThread_Goo.cginc` | 粘液の束・膜の距離場（`STG_GooField`） | 蜘蛛糸、蜘蛛の巣ドレープの焼き込み |
-| `SpiderCocoon_Goo.cginc` | 繭の粘液の帯・巻きアニメ（`SC_CompositeGoo`） | 繭・繭デカール |
+| `SpiderCocoon_Goo.cginc` | 繭の粘液の帯・巻きアニメ（`SC_CompositeGoo`） | 繭・繭メッシュ・繭デカール・体に沿う繭 |
 | `SpiderCocoon_VisionJack.cginc` | 視界ジャック（包まれ演出） | 繭・繭デカール |
 | `SpiderCocoon_Group.cginc` / `_GroupShell.cginc` | くっついた繭のまとめ描き・まとめ繭（レイマーチ） | 繭デカール |
 | `SpiderCocoon_Sheet.cginc` | 表面の模様「蜘蛛の巣ドレープ風」（`_SurfaceStyle`） | 繭デカール |
 | `SpiderWeb_Core.cginc` | 巣の頂点・フラグメントの処理（`SpiderWeb.shader` の本体）。`SW_BAKE` を定義して include すると視線と光の向きが焼き込み用に置き換わり、巣の lilToon 焼き込み用の `Editor/Shaders/SpiderWebBaker.shader` と同じ式を共有する | 巣、巣の lilToon 焼き込み |
 | `SpiderCocoon_Pull.cginc` | 接触追従の変形（`SC_PULL_MAX = 16`） | 巣・繭・蜘蛛の巣ドレープ |
-| `SpiderCocoon_BodyWrap.cginc` | 体の形に沿う袋の頂点変形と、裾の広がりの補正（`TS_WrapVertex`・`TS_WrapMapped`・`TS_ApplyHem`）。体の 17 か所を uniform で受け取る。立ち姿から外れるにつれ、17 か所を包む丸い袋へ切り替わる。`TS_BUNDLE` を定義すると、選んだボーンを束ねて巻く筒（`TS_BundleVertex`）になり、`TS_WrapVertex`・`TS_WrapMapped` は使えなくなる。糸の見た目は含まない | パッケージ内のシェーダーはまだ使っていない（呼ぶ側が include する） |
+| `SpiderCocoon_BodyWrap.cginc` | 体の形に沿う袋の頂点変形と裾の広がり補正（`TS_WrapVertex`・`TS_WrapMapped`・`TS_ApplyHem`）。`TS_BUNDLE` 定義時は束ね筒の頂点変形と陰影（`TS_BundleVertex`・`TS_BundleHullVertex`・`TS_BundleShade`）を提供し、`TS_WrapVertex`・`TS_WrapMapped` は使わない | 体に沿う繭（CocoonBodyWrap） |
 | `SpiderWeb_Drape.cginc` | 体に覆いかぶさる変形（`SW_DRAPE_MAX = 20`） | 巣・蜘蛛の巣ドレープ・糸の網 |
 | `SpiderSilk_Motion.cginc` | 揺れ・重力たゆみの波形 | 糸・巣 |
 | `SpiderGooSheet_BakedPattern.cginc` | 焼き込んだ模様の読み取り | 蜘蛛の巣ドレープ・糸の網 |
@@ -61,7 +63,7 @@ Website/                              配布ページのテンプレート
 
 ## 変更するときの約束
 
-- **質感 21 項目**は、名前・型・範囲・既定値・属性を全 6 シェーダー（継承元の蜘蛛糸と、継承先の 5 つ）で完全に一致させます。足す・消すときは `Runtime/CGINC/SpiderSilk_Look.cginc`・`Editor/SpiderSilkLook.cs`（`Props`）・6 つの `.shader` の Properties を一緒に直します。メニュー **Tools > SpiderShader > 質感プロパティの一致チェック**（取り込み時にも自動実行）で確かめられ、一致しない間は自動同期が止まります。
+- **質感 21 項目**は、名前・型・範囲・既定値・属性を全 8 シェーダー（継承元の蜘蛛糸と、継承先の 7 つ）で完全に一致させます。足す・消すときは `Runtime/CGINC/SpiderSilk_Look.cginc`・`Editor/SpiderSilkLook.cs`（`Props`）・8 つの `.shader` の Properties を一緒に直します。メニュー **Tools > SpiderShader > 質感プロパティの一致チェック**（取り込み時にも自動実行）で確かめられ、一致しない間は自動同期が止まります。
 - **新しいプロパティ**は `SpiderCocoonShaderGUI.cs` の `Categories` 表に登録します。未登録だと「その他（未分類）」に出ます。プリセットでの扱い（`Part` = Look / Shape / Gimmick、`Hidden`）もここで決まります。Udon が実行時に渡す値は `RuntimeOnlyProps` に入れてプリセットから除外します。
 - ShaderLab の属性の引数（`[Header(...)]` など）は ASCII のみです（日本語を書くとパースエラー）。表示名の日本語は問題ありません。
 - **ステンシルのビット**: 繭の視界ジャック 128（`_StencilRef`）、蜘蛛糸の芯 64（`_SilkStencilBit`）、繭プロジェクター 32（`_StencilReceiverBit`）、蜘蛛の体 16（ワールド側のシェーダーが立てる）。デカールの体表 glue は `_GlueStencilRef` / `_GlueStencilReadMask`（既定 0 / 208 = 128 + 64 + 16、繭プロジェクターと組むときは 32 / 240）。どれかを変えたら合計をそろえます。

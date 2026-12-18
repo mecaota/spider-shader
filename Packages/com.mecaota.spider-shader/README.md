@@ -18,11 +18,12 @@
 | `mecaota/SpiderWebDrape` | 体にかぶさる粘液のシート（PC 専用・焼き込みが必要） | [蜘蛛の巣ドレープ](https://github.com/mecaota/spider-shader/blob/main/docs/SpiderWebDrape.md) |
 | `mecaota/SpiderSilkNet` | 不規則な網（籠目の籠・張り巣の板。絵柄の画像とメッシュは `Runtime/SilkNet`） | [糸の網](https://github.com/mecaota/spider-shader/blob/main/docs/SpiderSilkNet.md) |
 | `mecaota/CocoonProjector` | 体に張り付く繭をアバターにだけ描くための目印（試験実装・PC 専用。駆動は `Runtime/CocoonProjectorMask`） | [繭プロジェクター](https://github.com/mecaota/spider-shader/blob/main/docs/CocoonProjector.md) |
+| `mecaota/CocoonBodyWrap` | ボーン座標に沿って体を包む袋・手足を束ねる繭（駆動とプレハブ等は `Runtime/CocoonBodyWrap`） | [体に沿う繭](https://github.com/mecaota/spider-shader/blob/main/docs/CocoonBodyWrap.md) |
 
 ## 共通機能・Udon ギミック
 
 - [共通機能](https://github.com/mecaota/spider-shader/blob/main/docs/CommonFeatures.md) — インスペクタの見方・質感の継承・プリセット・Editor のメニュー
-- [Udon ギミック](https://github.com/mecaota/spider-shader/blob/main/docs/UdonGimmicks.md) — 接触追従の変形（`Runtime/SurfaceContactDeformer`）・繭のまとめ描き（`Runtime/CocoonGroupLinker`）・体に覆いかぶさる変形（`Runtime/WebDrape`）
+- [Udon ギミック](https://github.com/mecaota/spider-shader/blob/main/docs/UdonGimmicks.md) — 接触追従の変形（`Runtime/SurfaceContactDeformer`）・繭のまとめ描き（`Runtime/CocoonGroupLinker`）・体に覆いかぶさる変形（`Runtime/WebDrape`）・体に沿う繭と束ね巻き（`Runtime/CocoonBodyWrap`）
   - 接触追従の変形は、どのスロットに誰のどの部位が付いているかを別のスクリプトから読めます（[スロットの状態を外から読む](https://github.com/mecaota/spider-shader/blob/main/docs/UdonGimmicks.md#スロットの状態を外から読む)）
 
 ## 動作環境

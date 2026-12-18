@@ -274,6 +274,82 @@ void TS_BundleVertex(float height, float2 n, float part, out float3 posOS, out f
     if (!cord) posOS += axis*(height*r*1.15);
     normalWS = UnityObjectToWorldNormal(radial);
 }
+
+// 単一包絡ハル＋底極丸め版の頂点（手首束ね等の単体メッシュ向け）。
+void TS_BundleHullVertex(float3 vertexOS, out float3 posOS, out float3 normalWS)
+{
+    TS_Hull h = TS_EmptyHull();
+    TS_AddBall(h,_TS_A0); TS_AddBall(h,_TS_B0);
+    TS_AddBall(h,_TS_A1); TS_AddBall(h,_TS_B1);
+    TS_AddBall(h,_TS_A2); TS_AddBall(h,_TS_B2);
+    TS_AddBall(h,_TS_A3); TS_AddBall(h,_TS_B3);
+    float t = vertexOS.y + .5;
+    TS_HullVertex(h,max(0,(t-.1)/.9),vertexOS.xz,float3(1,1,1),posOS,normalWS);
+    if (t < .1)
+    {
+        float3 pole = .5*(TS_HullPoint(h,0,float2(1,0))+TS_HullPoint(h,0,float2(-1,0)));
+        float d = 1-10*t;
+        posOS = lerp(pole,posOS,sqrt(saturate(1-d*d)));
+        posOS.y -= .021*d;
+        normalWS = normalize(lerp(normalWS,UnityObjectToWorldNormal(float3(0,-1,0)),d));
+    }
+}
+
+#ifdef SPIDERCOCOON_GOO_INCLUDED
+// 単一包絡ハル束ね（TS_BUNDLE）のピクセル陰影（螺旋＋下地＋ほつれ＋パール艶）。
+fixed4 TS_BundleShade(float3 localPos, float3 worldPos, float3 N, float3 V, float3 keyDir)
+{
+    float u = atan2(localPos.z,localPos.x)/(2*UNITY_PI)+.5;
+    float count = max(1,round(_WindingCount*_ThreadDensity));
+    float y = localPos.y+.5;
+    float row = y*count;
+    float wave = STG_ValueNoise2Wrap(float2(u*13,row*.64),float2(13,0));
+    float grain = STG_ValueNoise2Wrap(float2(u*37,row*1.21),float2(37,0));
+    float du = min(fwidth(u),fwidth(frac(u+.5)));
+    float detail = 1-smoothstep(.25,.85,du*89);
+    float fuzz = STG_ValueNoise2Wrap(float2(u*89,row*.93),float2(89,0));
+    float fine = (fuzz-.5)*detail;
+    float cx = SCG_LayerCx(0,count,true);
+    float3 wrap = localPos;
+    float drift = .35*(wave-.5)+.21*(grain-.5)+.13*fine;
+    float cycle = row+drift+u*cx;
+    wrap.y += (drift+.049*sin(2*UNITY_PI*cycle)*(grain-wave))/count;
+    float lip = (1-y)*count;
+    float fray = STG_ValueNoise2Wrap(float2(u*47,row*.5),float2(47,0));
+    float edge = saturate((lip+1.15*(fray-.5)+.55*fine-.22)/1.85);
+    fixed4 silk = SC_ShadeCocoonAtExUnclipped(wrap,worldPos,N,
+        unity_ObjectToWorld._m00_m10_m20,unity_ObjectToWorld._m01_m11_m21,edge);
+
+    // 既存の螺旋と半巻きずらした糸を、巻き終えた部分だけに重ねる。
+    float phase = (wrap.y+.5)*count + u*cx;
+    float aa = clamp(fwidth(wrap.y)*count+du,.015,.5);
+    float d = abs(frac(phase+.21*(grain-.5)+.09*fine)-.5);
+    float width = .16+.21*wave+.14*grain+.08*fine;
+    width *= smoothstep(.04,1.36,lip+1.22*(fray-.5)+.6*fine);
+    float wound = _WindEnable > .5 ? smoothstep(0,.09,_WindProgress-y*.91) : 1;
+    float fill = (1-smoothstep(width-aa*.5,width+aa*.5,d))*wound;
+    fill *= .96*smoothstep(0,.08,width)*_GooOpacity;
+    float backing = fill*(1-silk.a);
+    float alpha = silk.a+backing;
+    float3 pearl = lerp(float3(.58,.55,.73),float3(.90,.88,.99),smoothstep(0,.28,width-d));
+    silk.rgb = (silk.rgb*silk.a+pearl*backing)/max(alpha,.001);
+    silk.a = alpha;
+    float loose = abs(frac(phase+.31*wave+.18*fine)-.5);
+    float strand = 1-smoothstep(.025,.085+aa*.32,loose);
+    float endMask = smoothstep(.22,.62,fray+.32*fine)*saturate(lip*4)*_GooOpacity;
+    silk.a *= lerp(.32+.68*edge,1,smoothstep(.6,1.6,lip));
+    silk.a = max(silk.a,strand*endMask*wound*(1-smoothstep(.6,1.7,lip)));
+    silk.rgb = lerp(float3(.83,.81,.96),silk.rgb,smoothstep(.01,.3,alpha));
+    float ridge = abs(frac(phase+.37+.09*fine)-.5);
+    float glint = 1-smoothstep(.018,.063+aa*.38,ridge);
+    silk.rgb *= lerp(float3(.83,.81,.94),float3(1,1,1),saturate(dot(N,V)));
+    silk.rgb *= .84 + .105*saturate(dot(N,V)) + .10*dot(N,keyDir);
+    silk.rgb *= lerp(float3(.80,.78,.93),float3(1,1,1),smoothstep(.025,.24,d+aa*.42));
+    silk.rgb += _GooGlossColor.rgb*_GooGlossColor.a*_GooGloss*_GooAmount*glint*(.08+.38*smoothstep(.22,.72,grain+.48*fine))
+        *(.25+.75*saturate(dot(N,normalize(V+keyDir*.48))))*(1-smoothstep(.22,.5,aa));
+    return silk;
+}
+#endif // SPIDERCOCOON_GOO_INCLUDED
 #else
 float TS_Ordered(float4 f, float4 k, float4 t, float4 a, float4 w, float4 e, float4 s, float2 side)
 {
@@ -323,13 +399,15 @@ void TS_FreePose(float height, float2 n, out float3 posOS, out float3 normalWS)
         float y = _Pelvis.y+_Hem.y;
         TS_AddRing(h,float4(_Pelvis.x,y,_Pelvis.z,.035),r);
     }
-    TS_HullVertex(h,height+.5,n,float3(1.75,_WrapHeight,1.75),posOS,normalWS);
+    float wrapH = max(_WrapHeight, 1e-4);
+    TS_HullVertex(h,height+.5,n,float3(1.75,wrapH,1.75),posOS,normalWS);
     posOS.y -= .5;
 }
 
 void TS_Standing(float height, float2 direction, out float3 posOS, out float3 normalWS)
 {
-    float y = (height+.5)*_WrapHeight;
+    float wrapH = max(_WrapHeight, 1e-4);
+    float y = (height+.5)*wrapH;
     float2 n = direction;
     float2 skirt = TS_HemProfile();
     float3 p = TS_Shell(y,n,skirt);
@@ -341,7 +419,7 @@ void TS_Standing(float height, float2 direction, out float3 posOS, out float3 no
     float3 around = TS_Shell(y,normalize(n+stepN),skirt)-TS_Shell(y,normalize(n-stepN),skirt);
     float3 up = TS_Shell(y+.018,n,skirt)-TS_Shell(y-.018,n,skirt);
 #endif
-    float3 size = float3(1.75,_WrapHeight,1.75);
+    float3 size = float3(1.75,wrapH,1.75);
     normalWS = UnityObjectToWorldNormal(cross(up,around)*size + float3(n.x,0,n.y)*1e-7);
     posOS = p/size - float3(0,.5,0);
 }

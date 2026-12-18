@@ -10,6 +10,8 @@
 | [繭のまとめ描き](#繭のまとめ描きcocoongrouplinker) | ○ `CocoonGroupLinker` | 体に張り付く繭 | くっついた複数の繭を、同じ糸でまとめて巻いたように描く |
 | [体に覆いかぶさる変形](#体に覆いかぶさる変形drape) | ○ `SpiderWebDrapeDriver` | 蜘蛛の巣・蜘蛛の巣ドレープ・糸の網 | 投げた網が体の形に沿ってかぶさる |
 | [繭プロジェクターの駆動](CocoonProjector.md#駆動スクリプトspidercocoonprojectormaskdriver) | ○ `SpiderCocoonProjectorMaskDriver` | 繭プロジェクター（体に張り付く繭と組む） | 体に張り付く繭を、捕まった人のアバターにだけ描く |
+| [体に沿う繭（Body Wrap）](CocoonBodyWrap.md#spidercocoonbodywrapdriver) | ○ `SpiderCocoonBodyWrapDriver` | 体に沿う繭（`mecaota/CocoonBodyWrap`） | 17 か所のボーン座標に沿って全身を包む袋を変形し、遠近 LOD も切り替える |
+| [束ね巻き（Bone Bundle）](CocoonBodyWrap.md#spidercocoonbonebundledriver) | ○ `SpiderCocoonBoneBundleDriver` | 体に沿う繭（Bone Bundle モード） | 選んだ 2〜4 本のボーン区間（両手首など）を 1 つの筒で束ねて巻く |
 
 **前提**: VRChat Worlds SDK 3.8.1 以上（UdonSharp を含む）が入ったプロジェクトが必要です。
 
@@ -530,3 +532,14 @@ Decals と Followers は、Inspector の「子から集める」ボタンでま�
 - **Batching Static と GPU Instancing は OFF** にしてください（接触追従の変形と同じ理由）。
 - 頂点 1 つごとに最大 20 本のカプセルとの計算を行うので、網の頂点数が多いと重くなります。軽くしたいときは、WebPlane の生成画面（**Tools > SpiderShader > Generate WebPlane Mesh...**）で Segments を下げたメッシュを作って使います（既定の 64 で 65×65 頂点、32 で 33×33 頂点）。
 - 蜘蛛の巣の標準プリセット「覆いかぶさる捕獲網」は、巻きつき・姿勢追従の値を含みません（今の値が残ります）。
+
+---
+
+## 体に沿う繭・束ね巻き（CocoonBodyWrap）
+
+`Runtime/CocoonBodyWrap/SpiderCocoonBodyWrapDriver.cs` と `Runtime/CocoonBodyWrap/SpiderCocoonBoneBundleDriver.cs` は、`mecaota/CocoonBodyWrap` をプレイヤーのボーン座標で駆動する UdonSharp スクリプトです（見た目のみで移動拘束は行いません）。
+
+- **`SpiderCocoonBodyWrapDriver`**: 17 か所のボーン位置と `_WrapHeight`・`_Hem`・`_WindProgress` を `MaterialPropertyBlock` で毎フレーム渡し、体表に沿う全身の繭（Body Wrap / Body Wrap Far）を描きます。`Wrap Owner On Enable` でコードなしでも使え、別スクリプトから `SetTarget` / `ApplyPose` / `ClearTarget` でも制御できます。
+- **`SpiderCocoonBoneBundleDriver`**: 2〜4 本のボーン区間（既定は両前腕〜両手）を 1 つの筒にまとめて巻く Bone Bundle モードを駆動します。`Bind Owner On Enable` または `SetBundle` / `ClearBundle` で使います。
+
+設定項目・公開メソッド・渡す uniform の一覧・セットアップ手順は [体に沿う繭（CocoonBodyWrap）](CocoonBodyWrap.md) を参照してください。

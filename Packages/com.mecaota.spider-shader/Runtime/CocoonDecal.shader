@@ -277,7 +277,6 @@ Shader "mecaota/CocoonDecal"
         #define _JackStretch     1.0
         #include "CGINC/SpiderCocoon_Thread.cginc"
         #include "CGINC/SpiderCocoon_Lighting.cginc"
-        #include "CGINC/SpiderCocoon_Compose.cginc"
         #include "CGINC/SpiderGoo_Shading.cginc"
         // 表面の模様「蜘蛛の巣ドレープ」（_SurfaceStyle）を使えるようにする。Goo の後に Sheet を読む
         #define SC_COCOON_SHEET_STYLE
