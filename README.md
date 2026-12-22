@@ -92,6 +92,7 @@
 ### バージョンアップ時の注意
 
 - **0.12.0 以降で巣にくっついても減速しなくなった場合**: くっついている間の減速機能は [vrc-restraint-scripts](https://github.com/mecaota/vrc-restraint-scripts) の `PlayerMovementLock` へ移行しました。restraint 0.4.0 以上を導入し、`PlayerMovementLock` とは**別の名前**を付けた窓口用オブジェクト（`PlayerMovementLock` という名前にするとまとめ役になり巣からの通知を受け取れません）を置いて巣の「Local Stuck Receivers」へ接続してください（[詳しく](docs/UdonGimmicks.md#くっついたときの通知local-stuck-receivers)）。
+- **バージョンアップ後に蜘蛛の巣ドレープの Inspector で焼き直しが案内される場合**: 焼き込みキーには `SpiderWebDrapeBaker.shader` とその include 先 `.cginc` のアセット依存ハッシュが含まれるため、コメントのみの変更を含むパッケージ更新でも再インポート後にキーが変わることがあります。既存の焼き込み済み配列による描画はそのまま継続でき、必要に応じて「焼き直す」を押すと新しいハッシュ名のアセット（`Assets/mecaota/GooNet/Baked/`）が作成されます（[詳しく](docs/SpiderWebDrape.md#焼き直すボタンの動き)）。
 
 ## 開発者向け
 
