@@ -3,8 +3,9 @@
 
 // ---------------------------------------------------------------------------
 // SpiderThread_Goo.cginc
-// SpiderSilk の粘液モード専用（太い粘液束・融合膜・玉の距離場生成とシェーディング）。
-// 塗りは SpiderGoo_Shading.cginc を使用。
+// 粘液束・融合膜・玉の距離場生成（STG_GooField）と SpiderSilk 粘液モードのシェーディング（STG_ShadeGoo）。
+// 距離場 STG_GooField は SpiderSilk のほか、ドレープ焼き込み（SpiderGooSheet_BakeSource.cginc）や
+// CocoonDecal のドレープ風表面（SpiderCocoon_Sheet.cginc）からも共有される。塗りは SpiderGoo_Shading.cginc を使用。
 //
 // 座標前提（トレイル UV）:
 //   uv.x : 軌跡方向（Tile 時メートル単位で連続増加）

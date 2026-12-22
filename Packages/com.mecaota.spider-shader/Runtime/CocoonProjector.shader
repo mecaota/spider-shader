@@ -1,8 +1,9 @@
 // =============================================================================
 // CocoonProjector.shader — 繭プロジェクター用マスクシェーダー (VRChat / Unity 6000.0 / Built-in RP)
 //
-//  用途: 色を描かず（ColorMask 0）、捕まった本人のアバター画素にのみ受け手ステンシル（既定 32）を設定。
-//  判定と膨張: 頂点で所有者原点（_OwnerRoot/_OwnerHips/_OwnerPt0..5）を判定し、法線を視線側へ _Inflate 膨張。
+//  用途: 色を描かず（ColorMask 0）、対象アバター画素へ受け手ステンシル（既定 32）を設定。
+//  判定と膨張: 既定の _OwnerMode = 1 のみ頂点で所有者原点（_OwnerRoot/_OwnerHips/_OwnerPt0..5）を絞り込み（0 は絞り込みなし）、
+//              いずれのモードでも法線を視線側へ _Inflate 膨張するため輪郭の外までマスクが広がり得る。
 //              フラグメントでは _CameraDepthTexture で手前の遮蔽物を除外（_OccluderCut）。
 //  パス構成（Queue: Transparent-100 = 2900, DisableBatching: True）:
 //    Pass 0 RECEIVERMASK : ステンシル書込のみ（デバッグ時のみ緑描画）

@@ -579,7 +579,7 @@ void SW_DrapeThrownDeform(float2 uv, out float3 p, out float3 N, out float3 T, f
     T = dot(dT, dT) > 1e-12 ? normalize(dT) : X;
 }
 
-// 床平面 _DrapeFloor.w は呼び出し側で extraGap 分オフセット済み前提（差分法線は同一 extraGap で近似）。
+// 床平面 _DrapeFloor.w は補正前の値をそのまま渡すこと（extraGap 分のオフセットは変形関数内で _DrapeFloor.w - extraGap として適用。差分法線は同一 extraGap で近似）。
 // uv: 網の UV [0, 1]（0.5 が網中心）。位置・法線・接線をワールド空間で返す
 void SW_DrapeDeform(float2 uv, out float3 p, out float3 N, out float3 T, float extraGap)
 {

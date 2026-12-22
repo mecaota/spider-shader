@@ -4,18 +4,16 @@
 // 座標仕様（標準モード: TS_WrapVertex / TS_WrapMapped / TS_ApplyHem）:
 //   - s = 目の高さ(m) / 1.6。関節 float4 = (足元基準ローカル位置 / s, 半径 / s)。
 //     左右 L/R: F(足), K(膝), T(腿), H(指先), W(手首), E(肘), S(肩) ＋ _Pelvis, _Ribs, _Skull。
-//   - _WrapHeight = 高さ / s（> 0 必須。0 で NaN となるため値未設定時はレンダラー無効化）。
+//   - _WrapHeight = 高さ / s（シェーダー内では 1e-4 以上にクランプされるためゼロ除算の NaN は起きないが、描画前に有効な高さとボーン座標を設定し、未設定時はレンダラーを無効化する）。
 //   - _Hem.xy = (裾半径 / s, 骨盤からの高さ / s)。x <= 0.215 無効、0.265 で最大。
 //   - メッシュ原点＝高さ中央、スケール = s * (1.75, _WrapHeight, 1.75)。"DisableBatching"="True" 必須。
 //   - TS_NORMAL_FORWARD 定義で法線差分を 5 点中央差分 → 3 点片側差分へ切替。
 //   - TS_WrapMapped の wrap 出力: 立位=袋表面位置、崩れ姿勢=半径 0.17 円筒上の固定位置（中間は補間）。
 //   - 崩れ姿勢時は元メッシュ外・床下・頭上へはみ出すため十分な Bounds を確保すること。
 //
-// TS_BUNDLE モード（定義時は TS_WrapVertex 系を使わず TS_BundleVertex / TS_BundleHullVertex / TS_BundleShade を使用）:
-//   - _TS_A0..3, _TS_B0..3 は筒ローカル端点・半径（未使用組は先頭を複写、未設定時はレンダラー無効化）。
-//   - TS_BundleVertex の part (uv.x): 0=共通筒, 1..4=各筒, 5..7=連結。
-//     各筒の突出: 半径方向 r (=_TS_Ai.w, _TS_Bi.w 未使用)、軸方向両端 0.575r（1 軸計 約 1.16r）。
-//     連結太さ: 筒 1 端 _TS_A0.w * 0.68、筒 i 端 r * 0.68。共通筒は端点の球包絡(.w)により水平広がり比例で突出。
+// TS_BUNDLE モード（同梱 CocoonBodyWrap.shader では TS_BundleHullVertex / TS_BundleShade を使用）:
+//   - 入力は頂点座標 vertexOS（y∈[-0.5, 0.5], xz=周方向）と 4 組の両端端点・半径 _TS_A0..3 / _TS_B0..3（xyz=筒ローカル位置, w=半径。未使用組は先頭を複写、未設定時はレンダラー無効化）。
+//   - TS_BundleHullVertex は A/B 全 8 端点の球包絡から単一ハルを生成する（旧 TS_BundleVertex は互換用に残存）。
 //   - Bounds 余白上限: 水平軸ごと「端点半幅 * 0.24 + max(.w) * 1.24 + 0.004」、上下「max(.w) * 1.16」。
 //
 // 呼出例: TS_WrapVertex(v.vertex.y, v.vertex.xz, posOS, normalWS) // y∈[-0.5,0.5], xz 単位ベクトル

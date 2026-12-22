@@ -84,7 +84,7 @@ Udon スクリプトが毎フレーム渡すプレイヤーのボーン座標か
 | Wrap Owner On Enable | OFF | ON にすると、GameObject が有効な間、持ち主（`Networking.GetOwner`）へ自動で巻き付ける。アバター変更時や持ち主交代時にも追従する |
 | Auto Update | ON | ON にすると、`PostLateUpdate` で毎フレーム現在の対象プレイヤーのボーンへ追従する。外部スクリプトから毎フレーム `ApplyPose` を呼ぶ場合は OFF にできる |
 | Update Transform | ON | ON にすると、`targetRenderer` の位置・回転・スケールを毎フレーム対象プレイヤーの足元＋高さの中央・向き・`(1.75 * s, h, 1.75 * s)` へ合わせる |
-| Hide When Cleared | ON | ON にすると、対象が未設定・解除・無効の間は `targetRenderer.enabled = false` にする（`_WrapHeight == 0` での頂点 NaN を防ぐため原則 ON で使う） |
+| Hide When Cleared | ON | ON にすると、対象が未設定・解除・無効の間は `targetRenderer.enabled = false` にする（高さやボーン座標が未設定のまま描画されるのを防ぐため原則 ON で使う） |
 | Default Wind Progress | 1 | `Wrap Owner On Enable` や `WrapLocalPlayer` で使う既定の巻きの進み具合（0〜1） |
 | Default Hem | (0,0,0,0) | 既定の裾補正 `_Hem` |
 | Near Mesh / Far Mesh | なし | 近景用メッシュ / 遠景用メッシュ |
@@ -171,7 +171,7 @@ Udon スクリプトが毎フレーム渡すプレイヤーのボーン座標か
 ## 注意・制約
 
 - **Batching Static と Enable GPU Instancing は必ず OFF** にしてください。シェーダーには `#pragma multi_compile_instancing` と `DisableBatching = True` が指定されています。ただし、駆動スクリプトがボーン座標を `MaterialPropertyBlock` で渡す仕組みや `DisableBatching` 前提のオブジェクト空間座標は GPU Instancing のバッチ処理と競合するため、有効にすると変形が崩れます。
-- **`_WrapHeight` が 0 のまま描画しない**: 値が渡る前に Renderer を有効にすると頂点が NaN になります。必ず駆動スクリプトの制御下で表示してください（`Hide When Cleared` は ON のまま推奨）。
+- **有効な高さとボーン座標が渡る前に描画しない**: `_WrapHeight` 自体はシェーダー内で `1e-4` 以上にクランプされるため高さ 0 でのゼロ除算による NaN は起きませんが、高さやボーン座標が未設定のまま Renderer を有効にすると正しい形状になりません。必ず駆動スクリプトの制御下で表示してください（`Hide When Cleared` は ON のまま推奨）。
 - **専用メッシュの Bounds**: 崩れた姿勢や束ね巻きでは元の単位円柱より大きく広がるため、バウンズを十分に広げた同梱メッシュを使ってください（画面端で消えるのを防ぎます）。
 - **対象退室時の自動解除**: 駆動中のプレイヤーが退室すると、両スクリプトとも `OnPlayerLeft` で自動的に表示を解除します。
 - **同期はしません**: 両スクリプトとも `[UdonBehaviourSyncMode(BehaviourSyncMode.None)]` です。全員に同じ状態を見せたいときは、捕獲を同期しているギミック側から全員のクライアントで `SetTarget` / `SetBundle` / `ClearTarget` / `ClearBundle` を呼んでください。

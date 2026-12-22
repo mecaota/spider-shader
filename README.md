@@ -1,6 +1,6 @@
 # Spider Shaders
 
-蜘蛛の巣や繭に捕らわれる「疑似拘束」を演出するための、VRChat アバター・ワールド両用のシェーダー集です。蜘蛛糸、張られた巣、体に巻きつく繭、体にかぶさる粘液のネットを、画像素材なしにシェーダーの計算だけで描きます。
+蜘蛛の巣や繭に捕らわれる「疑似拘束」を演出するための、VRChat アバター・ワールド両用のシェーダー集です。蜘蛛糸、張られた巣、体に巻きつく繭、体にかぶさる粘液のネットを、ユーザーが画像素材を自作しなくても描けます（基本はシェーダー計算で描画し、`SpiderWebDrape` は事前焼き込み画像、`SpiderSilkNet` は同梱のベイク済み画像を使います）。
 
 > **Unity Built-in Render Pipeline 専用**です。URP / HDRP のプロジェクトでは動作せず、マテリアルがピンクになります。
 
@@ -61,7 +61,7 @@
 マテリアルを 1 つ作るだけで、標準の見た目の巣が表示されます。
 
 1. メニュー **Tools > SpiderShader > Generate WebPlane Mesh...** を開き、**Generate** を押します。巣を貼るための平面メッシュ `Assets/mecaota/models/WebPlane.asset` が作成されます。
-2. 空の GameObject を作り、**MeshFilter** の Mesh に `WebPlane` を入れ、**MeshRenderer** も追加します。
+2. 空の GameObject を作り、**MeshFilter** と **MeshRenderer** を追加して、MeshFilter の Mesh に `WebPlane` を入れます。
    - 平面は床に置いた向き（表が真上 = +Y）で作られます。壁に貼るときは Transform の Rotation の X を 90 にします。
 3. Project ウィンドウで **Create > Material** からマテリアルを作り、Shader を `mecaota/SpiderWeb` に変更して MeshRenderer に入れます。
 4. マテリアルのインスペクタ先頭にある緑色の「プリセット」欄で **「蜘蛛の住処の巣」** を押すと、巣が表示されます。
@@ -91,7 +91,7 @@
 
 ### バージョンアップ時の注意
 
-- **0.12.0 以降で巣にくっついても減速しなくなった場合**: くっついている間の減速機能は [vrc-restraint-scripts](https://github.com/mecaota/vrc-restraint-scripts) の `PlayerMovementLock` へ移行しました。restraint 0.4.0 以上を導入し、窓口用オブジェクトを置いて巣の「Local Stuck Receivers」へ接続してください（[詳しく](docs/UdonGimmicks.md#くっついたときの通知local-stuck-receivers)）。
+- **0.12.0 以降で巣にくっついても減速しなくなった場合**: くっついている間の減速機能は [vrc-restraint-scripts](https://github.com/mecaota/vrc-restraint-scripts) の `PlayerMovementLock` へ移行しました。restraint 0.4.0 以上を導入し、`PlayerMovementLock` とは**別の名前**を付けた窓口用オブジェクト（`PlayerMovementLock` という名前にするとまとめ役になり巣からの通知を受け取れません）を置いて巣の「Local Stuck Receivers」へ接続してください（[詳しく](docs/UdonGimmicks.md#くっついたときの通知local-stuck-receivers)）。
 
 ## 開発者向け
 

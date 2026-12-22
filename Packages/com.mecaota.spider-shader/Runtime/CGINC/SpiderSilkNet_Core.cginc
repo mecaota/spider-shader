@@ -5,10 +5,10 @@
 //   - UV/距離 : _NetKind 0=籠目(Repeat, 反転/ずらし), 1=張り巣(1枚, 90°回転/反転)。
 //               R(糸のみ)と G(膜あり閉形状)を _NetFill で補間（超過分は外方オフセット）し _NetWidth で拡縮。
 //   - 陰影/遠景: 2色＋光反対側陰帯＋輪郭線（遠景被覆率では輪郭色へ 35% 寄せる）。
-//               _NetSimpleDistance 以遠（+1m 遷移）は詳細テクスチャ読取を省略し単色・固定半径へ移行（モノラル基準距離）。
+//               _NetSimpleDistance から 1m かけて単色・固定半径へ遷移し、遷移後（+1m 以遠）に詳細テクスチャ読取を省略（モノラル基準距離。奥の壁スタイルでは距離にかかわらず読取）。
 //   - 裏面/パス: 深度パス（SSN_DEPTH_SOLID_ALPHA 以上書込）→ 裏面（Cull Front）→ 表面（Cull Back）。
 //               非描画面は頂点縮退（SPS-I マクロ維持）＋深度画素破棄。裏壁（_BackMode）は膜なし細糸、r<3px 除外・最大 4px。
-//               _NetCageExtent 内（SC_MonoCameraPos 判定）では裏面も表面同様に描画。
+//               _NetCageExtent 内（SC_MonoCameraPos 判定）では裏面も表面同様に描画（ただし _BackMode=3 の内側の籠は籠内カメラ時に表裏とも非表示）。
 //   - 変形     : _NET_DRAPE 有効時は SW_DrapeDeform（SW_DRAPE_MAX=20 固定長配列）で頂点変位。
 // =============================================================================
 #ifndef SPIDERSILKNET_CORE_INCLUDED

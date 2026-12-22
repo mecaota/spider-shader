@@ -69,7 +69,7 @@ Website/                              配布ページのテンプレート
 | `SpiderSilkNet_Core.cginc` | 糸の網の頂点・画素の処理（`SpiderSilkNet.shader` 本体の 3 パス共通） | 糸の網 |
 
 - `SpiderWeb_Core.cginc` は、`SW_BAKE` を定義して include すると視線と光の向きが焼き込み用に置き換わります。これにより、巣の lilToon 焼き込み用の `Editor/Shaders/SpiderWebBaker.shader` と同じ計算式を共有します。
-- `SpiderCocoon_BodyWrap.cginc` は、通常時（`TS_WrapVertex`・`TS_WrapMapped`・`TS_ApplyHem`）と `TS_BUNDLE` 定義時（`TS_BundleVertex`・`TS_BundleHullVertex`・`TS_BundleShade`）で処理を切り替えます。
+- `SpiderCocoon_BodyWrap.cginc` は、通常時（`TS_WrapVertex`・`TS_WrapMapped`・`TS_ApplyHem`）と `TS_BUNDLE` 定義時（同梱の `CocoonBodyWrap.shader` は単一ハル生成の `TS_BundleHullVertex` と `TS_BundleShade` を使用）で処理を切り替えます。
 - インスペクタは、繭プロジェクターを除く全シェーダー共通の `Editor/SpiderCocoonShaderGUI.cs` が描画します。
 
 ## 変更するときの約束

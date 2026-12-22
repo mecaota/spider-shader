@@ -4,7 +4,7 @@
 //  用途: Trail Renderer / Particle System Trails / LineRenderer のリボン上に糸を描画。
 //        乾いた糸（SpiderCocoon_Compose.cginc）と粘液モード（_GOO_ON: SpiderThread_Goo.cginc）に対応。
 //        質感 21 項目（SpiderSilk_Look.cginc）の継承元として機能。
-//  座標規約: uv.x = 軌跡方向（粘液・重力たゆみは Tile 推奨、LineRenderer は Stretch）、uv.y = 帯幅（0..1）。
+//  座標規約: uv.x = 軌跡方向（粘液・重力たゆみや通常の吊り糸の LineRenderer は Tile 推奨。SurfaceContactDeformer の粘液糸など正規化経路位置を uv.x で使う LineRenderer は Stretch）、uv.y = 帯幅（0..1）。
 //            Particle Trails は Custom Vertex Streams（Position, Color, UV, StableRandom.xyzw）で乱数供給。
 //  主要機能: トレイル揺れアニメ、重力のたわみ（_GravitySag、両端固定）。
 //  パス構成（Queue: Transparent-10 = 2990。巣・繭より先に描画）:
