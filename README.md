@@ -38,6 +38,7 @@
 - Unity 6000.0.67f1（Built-in Render Pipeline）
 - VRChat SDK 3.8.1 以上（Avatars / Worlds のどちらでも可）。VCC / ALCOM ではアバター用・ワールド用どちらのプロジェクトにも表示されます。
   - 同梱の Udon スクリプト（`Runtime/` の駆動スクリプトなど）は Worlds SDK（UdonSharp）があるときだけコンパイルされます。アバター用プロジェクトではシェーダーと Editor の機能だけが使えます。
+  - Udon が必須の使い方（体に沿う繭 `CocoonBodyWrap`・繭プロジェクター `CocoonProjector`・「体に覆いかぶさる変形」を ON にしたマテリアル）はアバターでは使えません。アバターに付けると Console とダイアログでエラーを出し、Build & Upload も止めます。
 - lilToon（任意。巣の焼き込み機能を使う場合だけ必要。2.3.x で確認）
 - PC 向けワールドを想定しています。Quest（Android）では、どのシェーダーも動作を確認していません。
 
