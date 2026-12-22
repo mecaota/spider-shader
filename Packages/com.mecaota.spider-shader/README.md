@@ -1,6 +1,6 @@
 # Spider Shaders（com.mecaota.spider-shader）
 
-蜘蛛の巣や繭で捕らわれる「疑似拘束」を表現するための、VRChat ワールド向けシェーダー集です。**Unity Built-in Render Pipeline 専用**で、URP / HDRP には対応していません。
+蜘蛛の巣や繭で捕らわれる「疑似拘束」を表現するための、VRChat アバター・ワールド両用のシェーダー集です。**Unity Built-in Render Pipeline 専用**で、URP / HDRP には対応していません。
 
 使い方と全設定項目の説明は、GitHub のドキュメントにまとめています。
 
@@ -29,7 +29,7 @@
 ## 動作環境
 
 - Unity 6000.0.67f1（Built-in Render Pipeline）
-- VRChat Worlds SDK 3.8.1 以上（UdonSharp を含む）
+- VRChat SDK 3.8.1 以上（Avatars / Worlds のどちらでも可。同梱の Udon スクリプトは Worlds SDK があるときだけ有効）
 
 ## ライセンス
 

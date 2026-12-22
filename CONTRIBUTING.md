@@ -37,10 +37,12 @@ Website/                              配布ページのテンプレート
 .github/scripts/                      リスティング（index.json）と配布ページの生成スクリプト
 ```
 
-- `Editor/` のスクリプトは `includePlatforms: Editor` の asmdef で分けてあり、ワールドのビルドには含まれません。
-- VRChat SDK（`com.vrchat.base`）があるときだけ `SPIDER_SHADER_VRCSDK` が定義され、Build & Upload 直前の質感同期が有効になります。
-- `Runtime/` の asmdef は `VRC.Udon` と `UdonSharp.Runtime` を参照しています。
-- `Editor/` の asmdef は `Runtime/WebBake/SpiderWebBakeBackup.cs` を使うため、`Runtime/` の asmdef（`com.mecaota.spider-shader`）を参照しています。lilToon は直接参照せず、`Shader.Find` とリフレクションで探すため、lilToon の無いプロジェクトでもコンパイルが通ります。
+- `Editor/` のスクリプトは `includePlatforms: Editor` の asmdef で分けてあり、ワールドのビルドには含まれません。VRChat SDK（`com.vrchat.base`）があるときだけ `SPIDER_SHADER_VRCSDK` が定義され、Build & Upload 直前の質感同期が有効になります。
+- パッケージはアバター・ワールド両用のため、`package.json` の `vpmDependencies` は `com.vrchat.base` にしています（`com.vrchat.worlds` にすると VCC / ALCOM がアバター用プロジェクトに表示しません）。
+- `Runtime/` の asmdef（`com.mecaota.spider-shader`）は `VRC.Udon`・`UdonSharp.Runtime` を参照する Udon スクリプト用で、`com.vrchat.worlds` があるときだけ定義される `SPIDER_SHADER_WORLDS` を `defineConstraints` にしています（アバター用プロジェクトではコンパイルされません）。Udon を使わないランタイムのコードをここに置かないでください。
+- 巣の焼き込みの控え（`Runtime/WebBake/SpiderWebBakeBackup.cs`）はアバター用プロジェクトでも使うため、別の asmdef（`com.mecaota.spider-shader.WebBake`）に分けています。
+- `Editor/` の asmdef は両方の asmdef を参照しています。Udon の型を使う Editor スクリプト（`CocoonGroupLinkerEditor.cs`）は `#if SPIDER_SHADER_WORLDS` で囲んでください。
+- `com.vrchat.avatars` があるときは `SPIDER_SHADER_AVATARS` が定義されます。Udon が必須のマテリアルの判定は `SpiderShaderUdonRequirement.GetReason`（`Editor/SpiderShaderEditorUtility.cs`）にまとめてあり、アバターに付けたときのエラー（`SpiderShaderAvatarGuard`）、アップロードの停止（`SpiderShaderAvatarBuildGuard`）、マテリアルのインスペクターのエラー表示が使います。Udon が必須のシェーダーや設定を増やしたら、ここに足してください。lilToon は直接参照せず、`Shader.Find` とリフレクションで探すため、lilToon の無いプロジェクトでもコンパイルが通ります。
 
 ## シェーダーと共通コード（CGINC）の関係
 

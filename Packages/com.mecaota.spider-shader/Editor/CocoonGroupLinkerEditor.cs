@@ -1,3 +1,5 @@
+// Worlds SDK（UdonSharp）が入っているときだけコンパイルする。アバター用プロジェクトには CocoonGroupLinker が無いため
+#if SPIDER_SHADER_WORLDS
 #nullable disable
 using System.Collections.Generic;
 using System.Reflection;
@@ -234,3 +236,4 @@ public class CocoonGroupLinkerEditor : Editor
         EditorGUILayout.HelpBox(message, MessageType.Warning);
     }
 }
+#endif

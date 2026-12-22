@@ -208,6 +208,15 @@ public class SpiderCocoonShaderGUI : ShaderGUI
         foreach (var t in materialEditor.targets)
             if (t is Material tm && SyncKeywords(tm)) EditorUtility.SetDirty(tm);
 
+#if SPIDER_SHADER_AVATARS
+        // アバター用プロジェクトでは、Udon が必須の使い方をしているとき一番上にエラーを出す
+        if (materialEditor.target is Material udonCheck)
+        {
+            string udonReason = SpiderShaderUdonRequirement.GetReason(udonCheck);
+            if (udonReason != null)
+                EditorGUILayout.HelpBox(udonReason + "Udon はアバターでは動かないため、このマテリアルはアバターでは使えません。", MessageType.Error);
+        }
+#endif
         // lilToon と同じく、プリセット（よく使う設定のひな形）を一番上に置く
         SpiderShaderPresetPanel.Draw(materialEditor);
 

@@ -1,8 +1,8 @@
 {
   "name": "com.mecaota.spider-shader",
   "displayName": "Spider Shaders",
-  "description": "蜘蛛の巣・繭による拘束表現を行うVRChatワールド向けシェーダー集（Unity Built-in RP専用）",
-  "version": "0.18.0",
+  "description": "蜘蛛の巣・繭による拘束表現を行うVRChatアバター・ワールド両用のシェーダー集（Unity Built-in RP専用）",
+  "version": "0.19.0",
   "author": {
     "name": "mecaota",
     "url": "https://github.com/mecaota/"
@@ -10,7 +10,7 @@
   "unity": "6000.0",
   "unityRelease": "67f1",
   "vpmDependencies": {
-    "com.vrchat.worlds": ">=3.8.1"
+    "com.vrchat.base": ">=3.8.1"
   },
   "license": "MIT",
   "documentationUrl": "https://github.com/mecaota/spider-shader",
