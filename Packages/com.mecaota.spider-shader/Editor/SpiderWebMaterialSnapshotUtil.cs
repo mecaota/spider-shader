@@ -1,5 +1,3 @@
-// このファイルは C# の null 許容の注釈（nullable）を使わない書き方をしている。利用側のプロジェクトが
-// 追加のコンパイラ引数（csc.rsp の -nullable:enable など）で注釈を有効にしても警告が出ないよう、明示的に無効にする。
 #nullable disable
 using System;
 using System.Collections.Generic;
@@ -8,17 +6,11 @@ using UnityEditor;
 using UnityEngine;
 
 // =============================================================================
-// SpiderWebMaterialSnapshotUtil.cs — マテリアルの「全部の値の写し」を取る・作り直す・比べる（Editor 専用）
+// SpiderWebMaterialSnapshotUtil.cs — マテリアル全プロパティのスナップショット取得・復元・比較（Editor 専用）
 //
-//  巣を lilToon に焼き込むとき（SpiderWebLilToonBaker）、元のマテリアルの値を控えのコンポーネント
-//  （Runtime/WebBake/SpiderWebBakeBackup.cs）に残すために使う。
-//  元のマテリアルのアセットが消えても、この写しから同じ値のマテリアルを作り直せる。
-//
-//  ■ 値の取り方
-//    ・保存されている生の値（SerializedObject の m_SavedProperties）を読む。
-//      Material.GetColor は、Linear 色空間のプロジェクトでは 1 ULP ずれた値を返すことがあるため使わない。
-//    ・マテリアルバリアントは、自分が上書きした値しか持っていない。親 → 子の順に重ねて、実際に効いている値にする。
-//    ・シェーダーにあるのに保存されていない値は、Material の API で読む（シェーダーの既定値）。
+//  SpiderWebLilToonBaker で焼く前に元の値を SpiderWebBakeBackup へ退避し、復元時に再構築する。
+//  ・Linear 色空間では Material.GetColor が 1 ULP ずれた値を返すことがあるため m_SavedProperties を直接読む。
+//  ・Material Variant は親から子の順に重ねて実効値を取得し、未保存プロパティは Material API（既定値）で補う。
 // =============================================================================
 public static class SpiderWebMaterialSnapshotUtil
 {
@@ -170,8 +162,7 @@ public static class SpiderWebMaterialSnapshotUtil
         m.doubleSidedGI = s.doubleSidedGI;
         m.globalIlluminationFlags = (MaterialGlobalIlluminationFlags)s.globalIlluminationFlags;
         m.renderQueue = s.customRenderQueue;   // -1 ならシェーダーの値
-        // シェーダーに無い古い値（以前のシェーダーの名残り）は API では保存されないので、保存されている形で直接足す。
-        // 描画には使われないが、元のマテリアルと同じ中身にしておく
+        // 旧シェーダーの残存プロパティなど API で設定されない保存値も直接補完する
         AddMissingSaved(m, s);
         return m;
     }

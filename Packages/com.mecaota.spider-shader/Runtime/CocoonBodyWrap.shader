@@ -1,15 +1,13 @@
 // =============================================================================
-// CocoonBodyWrap.shader — 体の輪郭に沿う袋繭シェーダー (VRChat / Built-in RP)
+// CocoonBodyWrap.shader — 体の輪郭に沿う袋繭シェーダー (VRChat / Unity 6000.0 / Built-in RP)
 //
-//  - Udon（SpiderCocoonBodyWrapDriver / SpiderCocoonBoneBundleDriver）が
-//    MaterialPropertyBlock で渡すボーン座標・包絡ハルを受け取り、体の輪郭や
-//    手首の束ね形状へ筒メッシュを変形する（CGINC/SpiderCocoon_BodyWrap.cginc）。
-//  - 糸の見た目は繭・繭メッシュ共通の粘液の帯（SpiderCocoon_Goo.cginc）＋
-//    方向付き陰影補正（SC_BodyWrapShade）で描く。
-//  - _WrapMode（キーワード TS_FAR / TS_BUNDLE）で 3 モードを切り替える:
-//      0 = Body Wrap（近距離用・中央差分法線）
-//      1 = Body Wrap Far（遠距離用・片側差分法線 TS_NORMAL_FORWARD）
-//      2 = Bone Bundle（手首などボーン束ね単体ハル TS_BUNDLE）
+//  用途: Udon（SpiderCocoonBodyWrapDriver / SpiderCocoonBoneBundleDriver）が MPB で渡す
+//        ボーン座標から筒メッシュを変形し、体・束ねた手足の輪郭に沿う繭を描画。
+//  座標規約: 標準体格メートル基準のオブジェクト空間。質感 21 項目は SpiderSilk から継承。
+//  モード（_WrapMode: TS_FAR / TS_BUNDLE）: 0 = Body Wrap、1 = Body Wrap Far、2 = Bone Bundle。
+//  パス構成（Queue: Transparent+5, DisableBatching: True）:
+//    Pass 0 FORWARD : ステンシル比較付きの本体描画（SpiderCocoon_BodyWrap.cginc / _Goo.cginc）
+//  前提: 深度テクスチャ不要。DisableBatching 必須、Batching Static・GPU Instancing は OFF 運用。
 // =============================================================================
 Shader "mecaota/CocoonBodyWrap"
 {

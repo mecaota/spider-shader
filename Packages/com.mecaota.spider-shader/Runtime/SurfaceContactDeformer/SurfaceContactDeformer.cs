@@ -6,64 +6,15 @@ using VRC.Udon;
 using VRC.Udon.Common.Interfaces;
 
 /// <summary>
-/// 面（蜘蛛の巣・繭など。mecaota/SpiderWeb・mecaota/Cocoon シェーダー、_PullEnable ON）に
-/// 手足が触れた場所をその手足に追従させて伸ばす／凹ませるギミック（見た目のみ）。
+/// mecaota/SpiderWeb・mecaota/Cocoon（_PullEnable ON）に対し、手足の接触捕縛と頂点追従・粘液糸・巻付表示を駆動する（見た目のみ）。
 ///
-/// ・追従ボーンは bones 配列で任意本数。面（Plane/Sphere/Cylinder/TreeFan）から接触距離以内に
-///   来たボーンをその場で「捕縛」し、触れた瞬間のローカル位置をスロットに記録する
-/// ・複数プレイヤー同時対応。最大 MaxSlots 本のスロットを全員で先着共有する
-/// ・全クライアントが毎フレーム Tick()（ボーン位置が確定した後）で各スロットの
-///   プレイヤーのボーン位置を読み、MaterialPropertyBlock の配列でシェーダーへ
-///   「捕縛点 _PullAnchors」「追従先 _PullTargets」「有効数 _PullCount」を渡す。
-///   頂点の変形はシェーダー側で行うため、このスクリプトはメッシュに触らない
-/// ・捕縛されたボーンには wrapByBone の GameObject（デカール繭の円柱など）を付け、
-///   ボーン位置・向きへ毎フレーム追従させる（見た目の「糸が巻き付く」演出）
-/// ・threadBySlot（任意）を与えると、くっついた場所（面の上）とボーンの間に太い粘液の糸
-///   （LineRenderer）を張る。伸びるほど細り、千切れ（autoReleaseDistance）で消える
-/// ・webMaxBulge > 0 なら、面は手足の方へその長さまでしか膨らまず、それより離れた分は粘液の糸が受け持つ
-///   （伸び切った巣から糸が引き出される見え方）。押し込む向きは面だけが凹み、糸は出ない。
-///   糸は「変形した面の先が手足に届かなかった分」だけ出す（上限で止めた分のほか、引っ張りの弱い巣・千切れた巣・
-///   ほかの接点との平均で届かない分も含む）
-/// ・別のスクリプトは GetOccupiedSlotMask / GetSlotPlayerId / GetSlotHumanBone などで
-///   「どのスロットに、誰の、どの部位が付いているか」を読める（読み取り専用。同期や捕縛は変えない）
-///
-/// 負荷対策（マネージャ登録制）:
-/// ・PostLateUpdate は持たず public Tick() を SurfaceContactDeformerManager が駆動する。
-///   「捕縛が有効 or ローカルがトリガー内」のときだけ manager へ Register し、
-///   外れたら Unregister する。全ての巣が毎フレーム走るのを避ける
-///
-/// ネットワーク（オーナー集約方式）:
-/// ・同期配列（Manual）はオーナーだけが書く。各クライアントは自分のローカルプレイヤーの
-///   ボーンだけ接触・千切れを判定し、[NetworkCallable] の ClaimSlot/ReleaseSlot をオーナーへ送る
-///   （自分がオーナーなら直接呼ぶ）。書き手が常に 1 人なので更新の取りこぼしが起きない
-/// ・オーナーは退室者のスロットを OnPlayerLeft／OnOwnershipTransferred で掃除する
-/// ・移動は拘束しない。手足が捕縛点から autoReleaseDistance 以上離れたら「千切れ」て解放
-///
-/// くっつき方（固定設置の巣で使う設定）:
-/// ・segmentContact: ボーンの点ではなく「ボーンの区間（そのボーン→子ボーン。すねなら膝→足首）」と
-///   面の距離で判定する。手足の表面が触れた瞬間にくっつき、区間のどこが触れたか（割合）も記録して
-///   その点に面を追従させる
-/// ・pullOnly: くっついた後は「くっついた側へ引っ張る向き」と面に沿った向きにだけ追従し、
-///   手足を面に近づけても面の奥へは凹ませない
-///
-/// くっついたときの通知（localStuckReceivers）:
-/// ・ローカルプレイヤーがこの巣のどこか 1 か所でもくっついたら localStuckEvent、全部はがれたら localUnstuckEvent を、
-///   localStuckReceivers の各 UdonBehaviour へ SendCustomEvent で送る（ローカルのみ。2 つは必ず交互に送る）
-/// ・千切れ・リスポーンで解放を送った時点で「はがれた」とみなす（オーナーとの往復を待たない）。くっついている間に
-///   巣やマネージャが無効になったときも「はがれた」を送り、有効に戻ってまだくっついていれば送り直す
-/// ・restraint の PlayerMovementLock(窓口)に送れば「くっついている間の減速」になる（既定のイベント名は SubtractSpeed / AddSpeed。
-///   対で送るので、何枚の巣から同じ窓口に送っても、全部はがれたら元に戻る）。イベント名で送るだけなので、
-///   このパッケージは restraint が無くてもコンパイルできる（以前の slowLocalWhenStuck はこの形で restraint へ移した）
-///
-/// 面ごとの座標（boneSurfaces）:
-/// ・boneSurfaces[b] を与えると、ボーン b の接触判定・捕縛点ローカル座標・投影を
-///   その Transform 基準にする（1つのレンダラーに複数の平面を焼き込んだ結合メッシュ用）。
-///   null／要素 null は自身の transform にフォールバック
-///
-/// 注意:
-/// ・VRCShader.PropertyToID は _Udon 接頭辞のプロパティしか扱えないため、文字列版の API を使う
-/// ・配列 uniform は最初に渡した長さで固定されるので、常に MaxSlots 要素の配列を渡す
-/// ・トリガーコライダー（isTrigger）と同じ GameObject に付ける（requireTrigger 用）
+/// 設計制約:
+/// ・オーナー集約同期（Manual）: 各クライアントがローカル判定から [NetworkCallable] で ClaimSlot / ReleaseSlot を送り、
+///   オーナーのみが同期配列を更新することで競合による取りこぼしを防ぐ。
+/// ・マネージャ駆動: PostLateUpdate 負荷を抑えるため SurfaceContactDeformerManager へ動的登録して Tick() で更新する。
+/// ・UdonSharp / シェーダー制約: VRCShader.PropertyToID は _Udon 接頭辞のみ対応のため文字列キーを使用し、
+///   配列 uniform は初回設定時の長さで固定されるため常に MaxSlots 要素の配列を渡す。
+/// ・requireTrigger 用に同じ GameObject へ isTrigger コライダーを配置すること。
 /// </summary>
 [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
 public class SurfaceContactDeformer : UdonSharpBehaviour
@@ -109,12 +60,8 @@ public class SurfaceContactDeformer : UdonSharpBehaviour
     [Tooltip("Cylinder: 半高（ローカル単位。標準 Cylinder は 1）")]
     public float surfaceHalfHeightLocal = 1f;
 
-    // TreeFan: 幹（ローカル Y 軸）の正面 +Z の高さ treeHubHeight にハブがあり、そこから
-    // 幹を左右 treeWrapAngle 度まで回り込みつつ地面へ扇形に広がる巣。
-    // 幹の周りの角度 α・幹表面からの距離 d として、外周（接地線）は
-    // (α/A)²+(d/b)²=1 の楕円、高さは 地面 + ハブ高 × (1-s)(1-sag·s)（s = 楕円の正規化半径）。
-    // TreeWebFanBuilder が同じ式でメッシュを作る（メッシュは実際の幹・地面に密着させてあるので
-    // ここでの判定は数 cm の近似）
+    // TreeFan: 幹（ローカル Y 軸）正面 +Z の高さ treeHubHeight から左右 treeWrapAngle 度・接地線へ広がる扇形。
+    // 楕円パラメータ (α/A)²+(d/b)²=1（s = 正規化半径）と高さ 地面 + ハブ高×(1-s)(1-sag·s) で近似判定する
     [Header("木の幹に張り付く扇形（shape = TreeFan）")]
     [Tooltip("TreeFan: 幹の半径＋浮き（m）。ローカル Y 軸が幹の中心線、+Z が巣の正面")]
     public float treeTrunkRadius = 0.25f;
@@ -848,11 +795,8 @@ public class SurfaceContactDeformer : UdonSharpBehaviour
         }
     }
 
-    // 新しくくっついたスロットを見つけたら、くっついた場所で効果音を鳴らす。
-    // 全クライアントが同期済みのスロットから同じ判断をするので、周りの人にも同じ場所で聞こえる。
-    // すね・もも・腰…と続けてくっつくので contactAudioInterval 秒に 1 回まで
-    // くっついたのが自分なら、音と一緒に両手のコントローラーを最大強度(振幅 1、320 Hz)で振動させる(ユーザー指示 2026-10-08)。
-    // 振動はローカルなので、全クライアントが同じ判断をしても本人のコントローラーだけが震える。
+    // 新規捕縛を検出したら接触地点で効果音を鳴らし、ローカル本人のみ両手ハプティクス（振幅 1・320 Hz）を発火する。
+    // 連続捕縛での連打を防ぐため contactAudioInterval 秒のクールダウンを設ける
     private void PlayContactSound(Vector3 worldPos, VRCPlayerApi player)
     {
         if (contactAudio == null || contactAudio.clip == null) { return; }
@@ -1005,10 +949,8 @@ public class SurfaceContactDeformer : UdonSharpBehaviour
         return new Vector3(l.x, 0f, l.z); // Plane
     }
 
-    // ---- BATCH1 G0c: a read-only surface query for the walking spiders (SpiderLocomotion.Web.cs). No Raycast, no state change, no sync. ----
-    // _SurfaceQuery(world): the nearest point of this web's surface to a world point (the formula, as the capture uses it). U# has no out, so the rest comes back in fields:
-    // queryNormal = the surface normal there (world, the face's own side, not yet oriented), queryInside = the point is inside the capture range (the surface exists there),
-    // queryEdge = roughly how far (m, world) the point is from the edge of the surface (0 on or outside the edge).
+    // 読み取り専用の面クエリ（Raycast・状態変更・同期なし）。U# は out 引数不可のため副出力をフィールドで返す:
+    // queryNormal = 面法線（ワールド・向き未補正）、queryInside = 捕縛範囲内か、queryEdge = 縁までの概算距離（m）
     [System.NonSerialized] public Vector3 queryNormal = Vector3.up;
     [System.NonSerialized] public bool queryInside;
     [System.NonSerialized] public float queryEdge;
@@ -1271,17 +1213,11 @@ public class SurfaceContactDeformer : UdonSharpBehaviour
         return false;
     }
 
-    // ================= スロットの状態を外から読む（読み取り専用）=================
-    // 別の UdonBehaviour（捕まった部位から全身の繭を組み立てるスクリプトなど）が
-    // 「どのスロットに、誰の、どの部位が付いているか」を読むための入口。
-    // 値は同期済みのスロット（オーナーが書いて全員に配ったもの）なので、全クライアントで同じになる。
-    // どれも読むだけで、同期・捕縛の状態は変えない。多数の巣を調べるときは、全部の巣ではなく
-    // SurfaceContactDeformerManager の GetActiveCount / GetActive で「動いている巣」だけを回り、
-    // 先に GetOccupiedSlotMask() が 0 かどうかを見て、誰も付いていない巣を 1 回の呼び出しで飛ばす。
-    // GameObject が無効の巣は、無効の間スロットが古いまま残るので「誰も付いていない」を返す
+    // ================= 外部読み取り API（読み取り専用・状態変更なし）=================
+    // 多数の巣を走査する場合は Manager.GetActiveCount / GetActive と GetOccupiedSlotMask() == 0 によるスキップを推奨。
+    // GameObject 無効時は古いスロットを残さないよう空（0 / -1）を返す。
 
-    // スロットの総数（= MaxSlots。空きも含む）。UdonSharp からは定数 SurfaceContactDeformer.MaxSlots を
-    // 直接使うほうが、別の UdonBehaviour を呼ぶ手間が無い分だけ軽い（このメソッドは互換のため残している）
+    // 互換用のスロット上限取得（UdonSharp 側からは定数 SurfaceContactDeformer.MaxSlots の直接参照が軽量）
     public int GetSlotCount()
     {
         return MaxSlots;

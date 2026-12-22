@@ -5,15 +5,12 @@ using UnityEditor;
 using UnityEngine;
 
 // =============================================================================
-// SpiderSilkNetBaker — 糸の網（mecaota/SpiderSilkNet）の絵柄を焼く Editor の入口（エディタ専用）。
+// SpiderSilkNetBaker — 糸の網（mecaota/SpiderSilkNet）の絵柄を焼く Editor エントリポイント。
 //
-//  ・絵柄を作る本体は SilkNetPatternCore.cs（Unity に依存しない C#）。Unity の外の .NET ツールでも
-//    同じファイルで焼けるので、同じ種なら同じ画素の PNG になる。
-//  ・既存の焼き込み（SpiderGooSheetBaker、蜘蛛の巣ドレープ用・データ版 3）とは別のクラス。
-//    版 4 は配列の .asset を作らず、1 枚 512 角を縦に並べた PNG を書き、取り込み設定の「2D Array」で配列にする
-//    （容量が小さく、焼き直しのたびにリポジトリが膨らみにくい。Android の上書き設定もそのまま使える）。
-//  ・焼き直すとリポジトリの履歴が増えるので、焼き直すのは版を上げるときだけにする。
-//    使った種と設定は同じフォルダの JSON に残る。
+//  ・絵柄の生成ロジックは SilkNetPatternCore.cs（Unity 非依存 C#）にあり、外部 .NET CLI とも共有する。
+//  ・縦に連結した PNG とインポート設定（2D Array）で Texture2DArray を構成し、
+//    .asset 配列肥大を避けつつ Android 等のプラットフォーム上書き設定をそのまま利用可能にする。
+//  ・シードと設定メタデータは同フォルダの JSON に保存する。
 // =============================================================================
 public static class SpiderSilkNetBaker
 {

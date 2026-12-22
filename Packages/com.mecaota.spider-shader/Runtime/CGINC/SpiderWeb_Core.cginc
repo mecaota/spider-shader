@@ -1,25 +1,16 @@
 // =============================================================================
-// SpiderWeb_Core.cginc — 蜘蛛の巣（mecaota/SpiderWeb）の頂点・フラグメントの処理
+// SpiderWeb_Core.cginc — SpiderWeb 頂点・フラグメント本体
 //
-//  2026-10-14: SpiderWeb.shader の CGINCLUDE の中身を、そのままここへ移した。
-//    巣のシェーダー（Runtime/SpiderWeb.shader）と、巣の模様を lilToon 用のテクスチャへ焼き込む
-//    Editor 専用シェーダー（Editor/Shaders/SpiderWebBaker.shader。SW_BAKE を定義して include する）が
-//    同じ式を使うため。移す前と後で、巣の描画が画素一致することを確認済み。
-//
-//  ■ 使い方
-//    巣のシェーダー: CGINCLUDE の中で #include "CGINC/SpiderWeb_Core.cginc" するだけ。
-//    焼き込み     : #define SW_BAKE 1 と SW_BAKE_LIGHT_DIR を書いてから include する。fragCore の中の
-//                   #if defined(SW_BAKE) の 1 か所だけが、視線と光の向きを置き換える。
-//
-//  ★ 巣の模様（縦糸・横糸・粘液）の説明は SpiderWeb.shader の冒頭にある。
-//  ★ ここを変えると巣と焼き込みの両方が変わる。焼いた巣（lilToon）には自動では反映されない
-//    （焼き直しが必要）。
+// SpiderWeb.shader と Editor/Shaders/SpiderWebBaker.shader で演算式を共用する。
+//   - 通常描画: CGINCLUDE 内で本ファイルを include。
+//   - ベイク用: SW_BAKE 1 と SW_BAKE_LIGHT_DIR を定義して include（fragCore 内で視線・光方向を置換）。
+// 幾何仕様（放射スポーク・リング垂れ・粘液融合）は SpiderWeb.shader 参照。
+// 本ファイル変更時は既存ベイク済み lilToon テクスチャの再ベイクが必要。
 // =============================================================================
 #ifndef SPIDERWEB_CORE_INCLUDED
 #define SPIDERWEB_CORE_INCLUDED
 
-// これ以上の不透明度のピクセルだけが深度を書く（AreaWebMarker の 0.35 などの
-// 淡い巣は深度を書かない）
+// 深度書込しきい値（不透明度 0.35 等の淡い巣は深度を書かない）
 #define SW_DEPTH_SOLID_ALPHA 0.5
 
 
@@ -108,21 +99,14 @@ float wrapId(float k, float n)
     return k - n * floor(k / n);
 }
 
-// 縦糸 k の角度ジッター（セクター単位・最大 ±0.2）。
-// _Seed はハッシュ入力への加算で注入（旧実装とビット等価）。
-// saturate はスクリプト等から Range 外の値が入ってもセル判定の
-// 前提（|ジッター|<=0.2）を守るための保険。
+// 縦糸 k の角度ジッター（セクター単位、最大 ±0.2。saturate(_Irregular) で範囲外入力時のセル判定崩壊を防止）
 float spokeJitter(float k, float n)
 {
     if (_FanEnable > 0.5 && (k < 0.5 || k > n - 1.5)) return 0.0;
     return SC_Hash11Signed(wrapId(k, n) + _Seed * 37.219) * 0.2 * saturate(_Irregular);
 }
 
-// 角度 aVal（セクター単位）を挟む2本の縦糸（ジッター後の実位置）を求める。
-// ジッターで縦糸が動いた結果 aVal が区間外に出ていたら隣のセルへ
-// 1段ずらす（ジッター最大±0.2なので1段で必ず収まる）。
-// これで「セルの切り替わり位置＝実際の縦糸の位置」となり、
-// 垂れ・揺らぎがセル境界でジャンプしない（断裂バグ修正の核心）。
+// 角度 aVal を挟む実縦糸 2 本を特定（ジッター ±0.2 による区間はみ出しを ±1 セル補正し、縦糸上で厳密に区間を切り替える）
 void spokeCell(float aVal, float n, out float k0, out float a0, out float a1)
 {
     if (_FanEnable > 0.5) aVal = clamp(aVal, 0.0, n - 1.0001);
@@ -211,12 +195,7 @@ fixed4 fragCore(web_v2f i, fixed facing, bool depthOnly)
     float revealFade = SW_RevealFade(i.worldPos, i.uv);
     #endif
 
-    // ★ 早い棄却（2026-10-14 軽量化。結果は最後の判定と同じ）
-    //   最後の不透明度は「糸の不透明度 × 伸び率のフェード × 近接表示のフェード」。
-    //   糸の不透明度には上限がある（STG_GooAlphaCeiling）ので、上限にフェードを掛けた値が
-    //   最後の判定（色: 0.001 以下で捨てる / 深度: SW_DEPTH_SOLID_ALPHA 未満で捨てる）に
-    //   届かない画素は、重い糸の計算の前に捨てる。近接表示で完全に消える遠くの画素がここで終わる。
-    //   掛ける順番も最後の計算（goo.a *= 伸び率; goo.a *= 近接表示）と同じにしてある。
+    // 早期棄却: 不透明度上界（STG_GooAlphaCeiling * フェード群）が最終しきい値未満なら距離場評価を省略
     float alphaCeiling = STG_GooAlphaCeiling(0.0) * drapeStretchFade;
     #if defined(SW_REVEAL)
     alphaCeiling *= revealFade;
@@ -299,8 +278,7 @@ fixed4 fragCore(web_v2f i, fixed facing, bool depthOnly)
     float ang = atan2(Q.y, Q.x);                    // 射影点の中心角
     float fanRotation = radians(_FanRotation);
     float fanHalf = radians(clamp(_FanAngle, 15.0, 330.0)) * 0.5;
-    // 扇の中の角度（扇の向きを 0 とした -180°..+180°）。扇のときだけ計算する
-    // （扇かどうかはマテリアルで決まるので、全画素が同じ側へ分かれる。2026-10-14 軽量化）
+    // 扇内角度（扇向き=0、[-π, π]）。扇モードはマテリアル定数分岐のため全画素同一経路
     float fanTheta = 0.0;
     [branch] if (fan)
     {
@@ -381,9 +359,7 @@ fixed4 fragCore(web_v2f i, fixed facing, bool depthOnly)
     float sag = saturate(_Sag);
     float irr = saturate(_Irregular);
     float sp       = 1.0 / NR;                       // リング間隔（rho空間）
-    // A tensioned arc between spokes, not a nearly circular ring.
-    // Scale the static bow with angular span and radius, shared by
-    // every ring so nested arcs preserve their order. Endpoints stay fixed.
+    // 縦糸間で張力を保った弧（角度スパンと半径に応じ垂れをスケールし、全リングで共有して順序逆転を防止）
     float bow = 4.0 * t * (1.0 - t);
     float spanVariation = lerp(1.0, 0.8 + 0.4 *
         SC_Hash11(segId * 311.7 + _Seed * 37.219), irr);
@@ -391,14 +367,10 @@ fixed4 fragCore(web_v2f i, fixed facing, bool depthOnly)
                                * spanVariation, 0.65) * bow;
     float kc       = round(rho * warpBase / sp);     // 最寄りリングの推定番号
 
-    // 前後1本ずつ（kc-1 .. kc+1）の候補から最寄りを厳密に選ぶ（2026-10-14 Phase 3 で ±2 から ±1 に）。
-    // ±1 で取りこぼさない理由: 横糸 k の位置（kc と同じ「間隔 1」の目盛り）のずれは、下の揺らぎ
-    //   rj（0.2 + 0.12）・垂れの揺らぎ vs（0.04）・揺れ ringShift（0.06）を全部足しても間隔の 0.42 倍まで。
-    //   この画素は kc から 0.5 以内なので、kc の横糸は 0.92 以内、kc±2 の横糸は 1.08 以上離れていて、
-    //   kc±2 が最寄りになることはない（横糸どうしの順番も入れ替わらない: 隣との差は 0.16 以上）。
-    //   ★ 揺らぎ・垂れ・揺れの係数を上げて合計が 0.5 を超えるなら ±2 に戻すこと。
-    // 外周より外（kc = NR+2）だけは ±1 だと最外周 NR が候補から外れるので、kc を NR+1 に寄せて
-    //   ±2 のときと同じく NR を見つける（kc ≥ NR+3 は ±2 のときも候補が無かった）。
+    // 近傍 3 本（kc-1 .. kc+1）から最寄りリングを探索。
+    // 揺らぎ合計（rj 0.32 + vs 0.04 + ringShift 0.06 = 0.42 < 0.5）が半間隔未満のため ±1 探索で最寄り・順序を保証
+    // （係数を増やして合計 0.5 超にする場合は探索範囲を拡大すること）。
+    // 外周外側 kc=NR+2 のみ最外周 NR を拾えるよう kcS = NR+1 へ寄せる。
     float kcS = (kc > NR + 1.5 && kc < NR + 2.5) ? NR + 1.0 : kc;
     float ringSigned = 1e6;
     float ringK      = 0.0;
@@ -414,9 +386,7 @@ fixed4 fragCore(web_v2f i, fixed facing, bool depthOnly)
             // リングごとの半径の揺らぎ
             float rj = SC_Hash11Signed(k * 7.31 + 113.7 + _Seed * 37.219)
                      * 0.2 * sp * irr * gateOut;
-            // Both adjacent cells use the same value at each spoke.
-            // Uneven attachment heights break concentric regularity
-            // without leaving detached endpoints at a cell boundary.
+            // 隣接セル間で縦糸上の付着高さを共有し、同心円の単調さを崩しつつ境界での断絶を防止
             float j0 = SC_Hash11Signed(k * 73.1 + wrapId(k0, N) * 191.7 + _Seed);
             float j1 = SC_Hash11Signed(k * 73.1 + wrapId(k0 + 1.0, N) * 191.7 + _Seed);
             rj += lerp(j0, j1, smoothstep(0.0, 1.0, t)) * 0.12 * sp * irr * gateOut;
@@ -426,14 +396,12 @@ fixed4 fragCore(web_v2f i, fixed facing, bool depthOnly)
             float vs = SC_Hash11Signed(k * 127.1 + segId * 311.7 + _Seed * 37.219)
                      * 0.04 * sp * irr * sagCurve * gateOut / warpBase;
             float rhoK = max((k * sp + rj) / warpBase - vs, 1e-4);
-            // Limit to 6% ring spacing: keep ordering and the +/-1 candidate search valid (see above).
-            // Spoke junctions remain exactly fixed (sagCurve=0).
+            // 揺れ振幅をリング間隔の 6% 以内に制限し、リング順序と ±1 探索前提を維持（縦糸交点は sagCurve=0 で固定）
             float amplitude = min(max(_SwayAnimAmount, 0.0),
                                   0.06 * sp * Redge / max(warpBase, 1e-3));
             float phase = SC_Hash11(k * 127.1 + segId * 311.7 + _Seed) * UNITY_TWO_PI;
             float ringShift = amplitude * sagCurve * ringMotion
-                // Move the whole arc gently; spatial waves along t
-                // made otherwise dry capture silk look serrated.
+                // 弧全体を緩やかに揺らす（t 沿いの空間波は乾いた捕捉糸が鋸歯状に見えるため無効化）
                 * SSM_ElasticWave(0.0, _SwayAnimWaves, _Time.y * _SwayAnimSpeed, phase);
             rhoK += ringShift / max(Redge, 1e-4);
             float ds   = (rho - rhoK) * Redge;       // UV空間の実距離に換算
@@ -442,8 +410,7 @@ fixed4 fragCore(web_v2f i, fixed facing, bool depthOnly)
     }
     float ringDist = abs(ringSigned);
 
-    // 横糸の太さ乱雑性。糸に沿った座標は角度だが、±180°の継ぎ目で
-    // 値が飛ばないよう折り返して連続化する（繭デカールと同じ手法）
+    // 横糸太さ乱雑性（±180° シームでの不連続を防ぐため折り返し角度を使用）
     float foldAng = abs(frac(ang / UNITY_TWO_PI + 0.5) - 0.5) * 2.0;
     float hwR = max(_Thickness * webThreadWidth(ringK, _Seed * 37.219 + 157.0, foldAng), 1e-4);
     // UV位置を使うことで角度の継ぎ目でも太さが連続する。
@@ -486,17 +453,13 @@ fixed4 fragCore(web_v2f i, fixed facing, bool depthOnly)
     float3 VG  = normalize(_WorldSpaceCameraPos - i.worldPos);
     float3 LG  = STG_GooLightDir();
 #if defined(SW_BAKE)
-    // ★ 焼き込み専用（Editor/Shaders/SpiderWebBaker.shader が SW_BAKE を定義して読み込む）。
-    //   lilToon へ焼く色は「見る向きに依らない色」にしたいので、視線を「面を正面から見る」向きに、
-    //   光を焼くときのシーンの太陽の向き（SW_BAKE_LIGHT_DIR。C# が渡す）に置き換える。
-    //   面の向き・接線は巣と同じくメッシュから取る（焼き込み用の頂点シェーダーがワールドの向きにして渡す）。
-    //   巣のシェーダー（SpiderWeb.shader）は SW_BAKE を定義しないので、ここは無いのと同じ。
+    // ベイク専用（SpiderWebBaker.shader が SW_BAKE を定義）:
+    // 視点非依存の色を焼くため視線を面正面法線へ、光をベイク用平行光源 SW_BAKE_LIGHT_DIR へ置換。
     VG = NfrontG;
     LG = SW_BAKE_LIGHT_DIR;
 #endif
 
-    // A single continuous field for all four wet/dry combinations.
-    // Only shading and strand width vary; junction connectivity does not.
+    // 乾湿 4 通りの組合せを単一の連続距離場で処理（交点接続は維持し、太さと陰影のみ変化）
     float cellR = sp * Redge / max(warpBase, 1e-3);    // 横糸の間隔（UV）
     float cellS = r * sector;                          // その半径での縦糸の間隔（弧長）
     float fillN = STG_ValueNoise2(uvW * _GooWebScale + _Seed * 1.37);

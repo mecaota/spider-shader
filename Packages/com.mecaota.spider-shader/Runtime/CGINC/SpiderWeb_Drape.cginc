@@ -1,60 +1,16 @@
 // =============================================================================
-//  SpiderWeb_Drape.cginc — 投げつけた網が体に覆いかぶさる頂点変形（_DrapeEnable）
+// SpiderWeb_Drape.cginc — 体のカプセル群へ沿わせる網の頂点変形（_DrapeEnable）
 //
-//  ■ 何をしているか（シェーダー入門向け）
-//    平らな網（WebPlane メッシュ）の頂点を、頂点シェーダーで体の表面へ動かす。
-//    体の形は Udon（CaptureNetDrape）がボーン位置から作った「カプセル」
-//    （線分＋半径＝ソーセージ形）最大 SW_DRAPE_MAX 本で近似し、毎フレーム
-//    MaterialPropertyBlock の配列 _DrapeCapA / _DrapeCapB で渡す。
+// Udon（SpiderWebDrapeDriver 等）が MPB で渡す最大 SW_DRAPE_MAX (20) 本のカプセル配列（_DrapeCapA/B 等）
+// に基づき、平面メッシュの UV をワールド空間で直接変形する（Transform はバウンズ用）。
 //
-//    1. 網は「飛んできた方向 D」に垂直な円盤として考える。頂点の UV から
-//       円盤上の 2D 位置 q（中心から何 m 右・上か）を求める。
-//    2. q を通って D 方向に進む光線が、各カプセルに最初に当たる深さを計算する
-//       （光線とカプセルの交差＝数式で一発）。当たれば網はそこ（体の手前の面）に乗る。
-//    3. どのカプセルにも当たらない（体の輪郭の外の）頂点は、はみ出した長さの分だけ
-//       カプセルの断面の円に沿って背中側へ回り込む（弧の長さ＝はみ出し）。真後ろまで
-//       回っても余った分は後ろへ伸び、はみ出しの 2 乗に比例して重力で垂れる。
-//       → 網のふちが体の横から背中側へ回り込む、覆いかぶさった見た目になる。
-//       どの部位に巻きつくかは「同じ高さの部位」を優先する（_DrapeCling）。
-//       膝の横の網は上にある手ではなく脚に巻きつくので、ドレス状に広がらず脚の形が出る。
-//       螺旋巻きモードでは、余った網を体の周りへ何周も巻きつける。
-//       _DrapeTurns は最大の周回数で、0 なら上記の従来の動きのまま。
-//       _DrapeLayer は 1 周ごとに外へ重ねる厚みで、網どうしが重なるちらつきを抑える。
-//       _DrapeBunch は巻ききれない余りを外へふくらませる量（余り 1m あたりの厚み）。
-//    4. カプセルごとの深さは smooth-min（なめらかな最小値）で合成する。
-//       腕と胴のすき間のような所は、網がすき間に落ち込まず橋渡しする。
-//    5. 床より下へ垂れた頂点は床の上へ押し戻す（床の高さは Udon が足元へ Raycast して渡す）。
-//    6. 法線・接線は q を少しずらした 2 点も同じ計算に通して差分で求める
-//       （変形後の面に合わせた陰影になる）。
-//
-//  変位はワールド空間で直接計算するので、Transform は描画範囲（カリング用の
-//  バウンズ）を決めるだけ。模様は UV で決まるため、糸は面に貼りついたまま伸び縮みする。
-//
-//  ■ 姿勢追従（_DrapeFollow）
-//    着弾時の姿勢を「基準のカプセル」として保存し、その姿勢の上で網の形を決める。
-//    各点を近くの体の部位へ貼りつけ、部位の動きに合わせて動かす（スキニング）。
-//    アバターのメッシュがボーンについて動くのと同じ考え方で、関節の境目は
-//    複数の部位の動きをなめらかに混ぜる。毎フレーム投影し直さないので位置が滑らない。
-//    体に触れている所は部位と一緒に動き、体から離れて垂れている余り（裾）は
-//    体が傾いた（寝た）分だけ地面の方へ垂れる（_DrapeFollowHang）。横向きに寝ても裾が上へ立たない。
-//    その後、重力で下へ垂らし、現在の体から押し戻し、最後に現在の床の上へ戻す。
-//    0 のときは従来どおり。上から降る網には使わない。
-//
-//  ■ 上から降ってきた網（_DrapeFall.x = 1、FallingWebArea）
-//    上の光線モデルは「横から飛んできた網」用で、真上から当てると余りが体の中へ
-//    潰れてしまう。真上から落ちた網は、頭のてっぺんに中心が乗って肩から体の周りへ
-//    垂れ下がる（投網やシーツをかぶった形）ので、別の決め方をする（SW_DrapeFallDeform）。
-//    1. 網の UV を極座標（中心からの距離 ρ・向き φ）にする。
-//    2. 体の軸（胴の中心）から向き φ へ、各高さで体がどこまで張り出しているかを求める
-//       （カプセルの水平断面をその向きへ測った長さ＝支持関数。部位間は smooth-max）。
-//    3. 頭のてっぺんから下へ、その張り出しに沿った断面の線を少しずつたどり、
-//       たどった長さ（弧長）が ρ になる所に頂点を置く。一番張り出した所（肩・ひじ）から
-//       下は _DrapeFall.y の割合で真下へ垂れる（0 なら体にぴったり貼りつく）。
-//       輪の長さが体の周りより余る分は縦のひだになる。
-//    4. 床まで届いた余りは床の上へ外向きに広がる。
-//    落下中（_DrapeFall.w > 0）は体のてっぺんからその高さに浮いた平らな円盤で、
-//    ふちは少し持ち上がって波打つ。着地後は _DrapeDir.w（0..1）で中心から順に
-//    かぶさり、ふちはまず下へ落ちてから体へ寄る。
+// 動作モード:
+//   1. 横投げ（_DrapeFall.x == 0）: 進行方向 D に垂直な半径 _DrapeCenter.w の円盤へ UV を写像し、
+//      各カプセルへ投影・背中側へ弧長回り込み（_DrapeTurns > 0 時は螺旋巻き）・smooth-min 合成・垂れ・床押戻しを適用。
+//      法線・接線は近傍点の差分（SW_DrapeThrownDeform）から算出。
+//   2. 姿勢追従（_DrapeFollow > 0.5）: 基準姿勢上の点をカプセル距離重み（_DrapeSkinX/Y/Z）で剛体スキニングし、
+//      傾斜時は裾を重力方向へ垂らした後に現姿勢カプセル（_DrapeCurA/B）から押し戻す。
+//   3. 真上落下（_DrapeFall.x > 0.5）: 頭頂からの水平断面支持関数の弧長に沿って極座標 UV を配置（余剰周長は縦ひだ化）。
 // =============================================================================
 #ifndef SPIDERWEB_DRAPE_INCLUDED
 #define SPIDERWEB_DRAPE_INCLUDED
@@ -77,7 +33,7 @@ float  _DrapeFollowPush;  // 現在の体から押し戻す強さ 0..1
 float  _DrapeFollowHang;  // 体から離れた余りを重力で垂らす割合 0..1
 float  _DrapeFollowHangDist; // 体からこの距離 (m) 離れた所で垂らしきる
 float  _DrapeCount;     // 有効カプセル数（Udon が設定）
-// 以下は Udon が MaterialPropertyBlock で渡す（Properties には書かない）
+// MPB 専用 uniform（Udon が渡す。Properties 非記述）
 float4 _DrapeCenter;    // xyz 網の中心（胴）   w 網の半径 (m)
 float4 _DrapeDir;       // xyz 飛んできた方向（体へ向かう向き）  w かぶさり具合 0..1
 float4 _DrapeUp;        // xyz 網の上方向の基準  w たるみの揺れ倍率
@@ -96,9 +52,7 @@ float4 _DrapeSkinZ[SW_DRAPE_MAX];
 //   z 落下中にふちが持ち上がる高さ (m)  w 体のてっぺんからの落下高さ (m、0=着地)
 //   このとき _DrapeCenter.xz が体の軸、_DrapeUp.xyz が網の向き（水平の基準軸）
 float4 _DrapeFall;
-// 壁に貼りついた網（CaptureNetDrape.Pin、MPB 専用。0 なら従来どおり）
-//   x 体からこの距離 (m) より離れた所は、動かない世界に従う（貼りついた所に残る）
-//   体を動かしても、その部位の近くだけが追従し、離れた所の網は動かない（ベタつく巣と同じ見え方）
+// 空間固定アンカー（MPB 専用、0 で無効。x=体からの距離 m 超の領域は移動せず貼り付き位置に残る）
 float4 _DrapeAnchor;
 
 bool SW_DrapeActive()
@@ -126,8 +80,7 @@ float SW_DrapeStretchFade(float3 worldPos, float2 uv)
     return 1.0 - smoothstep(_DrapeStretchFade, _DrapeStretchFade * 2.0, stretch);
 }
 
-// 光線（原点 ro・単位方向 rd）とカプセル（端点 pa, pb・半径 ra）の最初の交点までの距離。
-// 当たらなければ -1。円柱部分を解いて、外れたら端の球を解く（iq の公式）。
+// 光線（原点 ro, 単位方向 rd）とカプセル（pa..pb, 半径 ra）の最近交差距離（未命中 -1。円柱部後、範囲外は端球を評価）
 float SW_CapsuleHit(float3 ro, float3 rd, float3 pa, float3 pb, float ra)
 {
     float3 ba = pb - pa;
@@ -516,7 +469,7 @@ void SW_DrapeFallDeform(float2 uv, out float3 p, out float3 N, out float3 T, flo
     float3 Y  = float3(-X.z, 0.0, X.x);                 // X×Y = 下向き（従来の D と同じ約束）
     float2 q   = (uv - 0.5) * 2.0 * R;
     float  rho = max(length(q), 1e-3);
-    // 網の中心（q = 0）では atan2(0, 0) が NaN（数でない値）になる。中心では向きに意味がないので 0 にする
+    // 網中心 q=0 の atan2(0, 0) 不定（NaN）回避
     float  phi = (dot(q, q) > 1e-10) ? atan2(q.y, q.x) : 0.0;
     const float dphi = 0.03;                            // 周方向の接線を差分で求める幅 (rad)
     float3 w0 = X * cos(phi) + Y * sin(phi);
@@ -626,10 +579,8 @@ void SW_DrapeThrownDeform(float2 uv, out float3 p, out float3 N, out float3 T, f
     T = dot(dT, dT) > 1e-12 ? normalize(dT) : X;
 }
 
-// extraGap: この頂点の追加の浮き (m)。カプセルの半径・追従の支点・押し戻しに伝播する。
-// 床は CaptureNetDrape の floor.w -= shell と同じだけ外へ移す。
-// 差分法線の近傍点にも同じ extraGap を使う（UVによる間隔の勾配は近似）。
-// uv: 網の UV（0..1、中心 0.5 が網の中心）。位置・法線・接線をワールドで返す
+// 床平面 _DrapeFloor.w は補正前の値をそのまま渡すこと（extraGap 分のオフセットは変形関数内で _DrapeFloor.w - extraGap として適用。差分法線は同一 extraGap で近似）。
+// uv: 網の UV [0, 1]（0.5 が網中心）。位置・法線・接線をワールド空間で返す
 void SW_DrapeDeform(float2 uv, out float3 p, out float3 N, out float3 T, float extraGap)
 {
     UNITY_BRANCH
@@ -637,7 +588,7 @@ void SW_DrapeDeform(float2 uv, out float3 p, out float3 N, out float3 T, float e
     else SW_DrapeThrownDeform(uv, p, N, T, extraGap);
 }
 
-// 従来シェーダーの入口は保持する。追加の浮きが0なら従来の式に戻る。
+// extraGap = 0 の互換オーバーロード
 void SW_DrapeDeform(float2 uv, out float3 p, out float3 N, out float3 T)
 {
     SW_DrapeDeform(uv, p, N, T, 0.0);

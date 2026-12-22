@@ -1,35 +1,15 @@
 // =============================================================================
-//  SpiderSilkNet_Core.cginc — 糸の網（mecaota/SpiderSilkNet）の頂点・画素の処理（3 パス共通）
+// SpiderSilkNet_Core.cginc — SpiderSilkNet（糸の網）3 パス共通の頂点・フラグメント本体
 //
-//  ■ 何をしているか（シェーダー入門向け）
-//    不規則な網の形は Editor で距離の画像に焼いてある（Editor/SilkNet/SilkNetPatternCore.cs、データ版 4）。
-//    実行時は画像を読んで、既存の粘液の陰影（SpiderGoo_Shading.cginc の STG_Goo*）で塗るだけ。
-//    1. 絵柄の UV: 籠目（_NetKind 0）は _NetTiling 回並べ、_NetSeed で左右反転とずらし。
-//                  張り巣（_NetKind 1）は板 1 枚で、_NetSeed で 90 度ごとの回転と反転。
-//    2. 距離: 形の画像の R（糸だけ）と G（焼いた膜の量で閉じた形）の距離を、_NetFill で補間する。
-//             焼いた量より多い分は G を外へずらす。そのあと太さの倍率（_NetWidth）で動かす。
-//             （修正 2 回目。以前の「穴の太さ」の閾値は段々の場なので、膜のふちが階段になった）
-//    3. 塗り: 平らな 2 色（明部と影部）。光の反対側の縁にだけ一定幅の陰の帯を付け、
-//             ふちに陰より濃い細い輪郭線を引く（試作 v2 の濃さ。白い背景でも糸が読める）。
-//             遠景（被覆率の表示）では輪郭線が細って消えるので、糸の色を輪郭線の色へ 35% 寄せる。
-//    4b. 奥の壁の描き方: 膜は 0。元の半径が 3 画素未満の糸は丸ごと描かず、残す糸の半径は 4 画素まで。
-//    4. 裏側: _BackMode で、裏向きの面（籠の奥の壁）を「表と同じ / 細い糸 / 描かない / 内側の籠用」にする。
-//             カメラが籠の中（_NetCageExtent の箱の中）にいるときは、裏向きの面も表と同じに描く。
-//    5. 距離: _NetSimpleDistance から 1 m かけて、糸の半径・ふちの向き・陰の帯を「補助の画像の値」から
-//             「一定の値」へ滑らかに移し、その先は補助の画像を読まない（境目で太さや縁の細りが飛ばない）。
-//             距離は両目の中間の位置から測る（VR で左右の目の境目がずれない）。
-//             _BackHideDistance より遠いと、奥の壁の描き方の面を描かない。
-//
-//  ■ 3 パス（深度 → 裏向きの面 → 表向きの面）
-//    両面を 1 パスで描くと、奥の糸が手前の膜の上に乗ることがある。そこで、
-//    深度のパスで芯（不透明度 0.5 以上）だけ深度を書き、裏向きの面（Cull Front）を先に、
-//    表向きの面（Cull Back）を後に塗る。描かない面は、色のパスでは頂点をつぶし、
-//    深度のパスでは画素を捨てる（見えない糸の深度で、後から描く別の籠やドレープが欠けないように）。
-//    頂点をつぶす経路も含め、全パスで SPS-I（シングルパス・インスタンシング）のマクロを通す。
-//
-//  ■ 体に沿わせる（キーワード _NET_DRAPE）
-//    SpiderWeb / SpiderWebDrape と同じ SW_DrapeDeform（CGINC/SpiderWeb_Drape.cginc）で、
-//    平面メッシュの頂点を体のカプセルへ動かす。配列（常に 20 要素）と値の契約も同じ。
+// 事前ベイク済み配列テクスチャ（SpiderGooSheet_BakedPattern.cginc データ版 4）を読み、STG_Goo* で塗る。
+//   - UV/距離 : _NetKind 0=籠目(Repeat, 反転/ずらし), 1=張り巣(1枚, 90°回転/反転)。
+//               R(糸のみ)と G(膜あり閉形状)を _NetFill で補間（超過分は外方オフセット）し _NetWidth で拡縮。
+//   - 陰影/遠景: 2色＋光反対側陰帯＋輪郭線（遠景被覆率では輪郭色へ 35% 寄せる）。
+//               _NetSimpleDistance から 1m かけて単色・固定半径へ遷移し、遷移後（+1m 以遠）に詳細テクスチャ読取を省略（モノラル基準距離。奥の壁スタイルでは距離にかかわらず読取）。
+//   - 裏面/パス: 深度パス（SSN_DEPTH_SOLID_ALPHA 以上書込）→ 裏面（Cull Front）→ 表面（Cull Back）。
+//               非描画面は頂点縮退（SPS-I マクロ維持）＋深度画素破棄。裏壁（_BackMode）は膜なし細糸、r<3px 除外・最大 4px。
+//               _NetCageExtent 内（SC_MonoCameraPos 判定）では裏面も表面同様に描画（ただし _BackMode=3 の内側の籠は籠内カメラ時に表裏とも非表示）。
+//   - 変形     : _NET_DRAPE 有効時は SW_DrapeDeform（SW_DRAPE_MAX=20 固定長配列）で頂点変位。
 // =============================================================================
 #ifndef SPIDERSILKNET_CORE_INCLUDED
 #define SPIDERSILKNET_CORE_INCLUDED
@@ -60,7 +40,7 @@ float  _NetSeed;            // ずらし・反転・回転の乱数 0..1（部�
 float4 _NetTiling;          // xy = UV 1 あたりに絵柄を並べる回数（整数に丸める）
 float  _NetWidth;           // 糸の太さの倍率
 float  _NetFill;            // 膜の量 0..1
-float  _NetMerge;           // 修正 2 回目から使わない（膜の形は焼いた距離で決まる）。マテリアルの互換のため残す
+float  _NetMerge;           // 未使用（過去互換のため宣言のみ残存）
 float  _NetEdgeFade;        // 板の縁で糸と膜を細らせる幅（UV。張り巣だけ。ノイズで縁をでこぼこにする）
 float  _NetProfileShade;    // 糸の断面の陰（丸みと陰の帯）の強さ
 float  _BackMode;           // 0 = 表と同じ, 1 = 細い糸, 2 = 描かない, 3 = 内側の籠用
@@ -101,8 +81,7 @@ struct ssn_v2f
 #define SSN_STYLE_FRONT 1
 #define SSN_STYLE_BACK  2
 
-// カメラが籠の中にいるか。カメラの位置を物体の座標に直し、_NetCageExtent の箱の内側かで決める。
-// 両目で同じ判定になるよう、目の中間の位置を使う（ミラーや撮影カメラは、そのカメラの位置で判定する）
+// カメラが籠（_NetCageExtent）内部か判定（ステレオ一致のため SC_MonoCameraPos 基準）
 bool SSN_CameraInside()
 {
     float3 e = abs(_NetCageExtent.xyz);
@@ -111,7 +90,7 @@ bool SSN_CameraInside()
     return all(abs(p) < e);
 }
 
-// 物体の原点からカメラまでの距離（奥の壁を消す判定。物体全体で同じ値にして、面の一部だけ消えないようにする）
+// 物体原点からカメラまでの距離（物体単位で統一判定し面の一部欠落を防止）
 float SSN_ObjectDistance()
 {
     float3 c = mul(unity_ObjectToWorld, float4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -167,9 +146,7 @@ float SSN_SliceIndex()
     return clamp(round(_NetSlice), 0.0, count - 1.0);
 }
 
-// 糸と膜を合わせた距離（画素）。dThread = 糸だけ、dClosed = 焼いた膜の量で閉じた形、r = 糸の半径、fill = 膜の量 0..1。
-// 膜の量が焼いた量以下なら 2 つの距離を補間し、多い分は閉じた形を外へずらす（1 あたり半径 8 画素）。どちらも本物の距離なので
-// 線形補間しても膜のふちは滑らか
+// 糸と膜の合成距離（画素）。焼込済み膜量以下は dThread..dClosed を線形補間、超過分は dClosed を外方オフセット
 float SSN_NetDistance(float dThread, float dClosed, float r, float widthMul, float fill)
 {
     float baked = max(_NetBakeRange.y, 1e-3);
@@ -179,7 +156,7 @@ float SSN_NetDistance(float dThread, float dClosed, float r, float widthMul, flo
     return d - grow;
 }
 
-// 奥の壁の描き方の距離: 膜は 0。糸の中心線からの距離（= 半径 + 糸だけの距離）から、細くした半幅（4 画素まで）を引く
+// 裏壁用距離（膜なし・細糸化。半幅を最大 4 画素に制限）
 float SSN_BackDistance(float dThread, float r, float widthMul)
 {
     float half = min(r * widthMul, 4.0);

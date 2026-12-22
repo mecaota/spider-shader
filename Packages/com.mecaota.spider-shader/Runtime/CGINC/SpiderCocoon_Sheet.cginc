@@ -3,49 +3,17 @@
 
 // ---------------------------------------------------------------------------
 // SpiderCocoon_Sheet.cginc
-// 全身の繭（CocoonDecal の体表 glue / 全身の殻）を
-// 「蜘蛛の巣ドレープ」（mecaota/SpiderWebDrape）風の見た目で塗る部分。
-// _SurfaceStyle = 1（シェーダーキーワード SC_SURFACE_NET が ON）のときだけ使う
-// （0 なら従来の繭の帯。そちらは一切変わらない）。
+// CocoonDecal（体表 glue / まとめ殻）の「蜘蛛の巣ドレープ風」表面実装（_SurfaceStyle = 1 / SC_SURFACE_NET ON 時）。
+// 焼込テクスチャの繰り返し継ぎ目を避けるため、STG_GooField 等をピクセル単位で解析評価する。
 //
-// ■ 蜘蛛の巣ドレープの見た目とは
-//   蜘蛛糸（SpiderSilk）の粘液モードと同じ「数本の太い粘液の束＋その間に
-//   張った穴だらけの膜」の帯を、横にすき間なく並べたもの。帯はすべて同じ向き
-//   （平行）に走り、交差しない。2 枚目の膜だけ少し（_SheetLayerTwist 度）回して重ねる。
+// 座標仕様（メートル換算）:
+//   箱ローカル円筒座標 (r<=0.5, y∈[-0.5, 0.5]) → a = 角度 × (軸距離 × 箱幅 m), h = 高さ × 箱高 m。
+//   - 通常パス: ±180° シームでは半周ずらし角度 angB との最小微分で fwidth 暴走を抑制。
+//   - 外殻パス（SCS_SeamlessPass && _SheetSeamBlend > 0）: 基準半径 SCS_HELIX_REF_RADIUS で整数本数 N へ丸めた
+//     らせん座標 v = h/dh - N*(ang/2π) により 360° 連続化（_SheetSeamBlend は >0 の有効フラグとして判定）。
 //
-// ■ なぜ焼き込み画像ではなく、その場で計算（解析的に評価）するのか
-//   蜘蛛の巣ドレープ本体は Editor で 1 枚の画像に焼いた模様を読む。その画像は
-//   「1 m 四方の 1 枚ぶん」しかなく、体に巻くと繰り返しの継ぎ目が出る。
-//   ここでは同じ距離場 STG_GooField（SpiderThread_Goo.cginc）をピクセルごとに
-//   直接呼ぶので、継ぎ目の無い模様がどこまでも続く（代わりに少し重い）。
-//
-// ■ 単位はメートル
-//   繭の箱のローカル座標（円筒: 半径 0.5、高さ -0.5..0.5）を、
-//     円周方向 a = 角度 × (軸からの距離 × 箱の幅 m)   … 体の周りを回る長さ
-//     軸方向   h = 高さ × 箱の高さ m
-//   のメートル座標に直してから模様を評価する。蜘蛛の巣ドレープは「メッシュ UV 1 = 1 m」
-//   なので、_SheetBandWidth などはネットの UV の値をそのまま入れれば同じ大きさになる。
-//
-// ■ 継ぎ目
-//   角度は箱の -X 側（ふつうは背中）で -180°→+180° に飛ぶので、そこだけ模様が
-//   切り替わる。AA（ぼかし幅）は継ぎ目で暴走しないよう、半周ずらした座標の微分と
-//   小さい方を使う（繭の帯と同じ対策）。
-//   1 周の長さ（2π × 軸からの距離）は帯のくり返しの整数倍ではないので、継ぎ目の左右で絵が合わない。
-//   _SheetSeamBlend > 0 の時（外殻の 2 パスだけ。下の SCS_SeamlessPass）は、継ぎ目そのものが無い
-//   「らせんの巻き方」で塗る（SCS_SheetLayersHelix）:
-//     - 帯を「1 周でちょうど N 本ぶん上がるらせん」にする。N は層ごとの整数で、基準の太さ
-//       SCS_HELIX_REF_RADIUS（軸からの距離）で元の向き _SheetRotation（+層の回転）に一番近い本数に丸める。
-//     - 帯の番号の座標 v = 高さ / 帯の縦の間隔 − N × (角度 / 2π)。角度が 1 周飛ぶと v がちょうど N 飛ぶので、
-//       同じ帯の続きになる。帯に沿う座標は「1 周の長さ × (角度 / 2π + 帯の番号 / N)」で、1 周飛んでも同じ値。
-//     - 帯の縦の間隔（太さ）は元と同じ。傾きは丸めで少し変わり、軸に近い所（首・頭のてっぺん）ほど立つ。
-//   _SheetSeamBlend = 0（網つきの全身の繭・既定）とほかのパスは、前と同じ計算・同じ値。
-//   名前の _SheetSeamBlend は第1版（継ぎ目の左右を混ぜる角度）の名残で、今は 0 より大きいか（入/切）だけを見る
-//   （ドライバーは前の約束どおり 25 を入れればよい）。
-//
-// 前提 include: SpiderCocoon_Noise → Common → Thread → Lighting → Compose
-//               → SpiderGoo_Shading → SpiderCocoon_Goo（_WindEnable 等）→ 本ファイル
-// 呼び出し: SpiderCocoon_Goo.cginc の SC_ShadeCocoonAtExUnclippedStop
-//           （.shader 側で SC_COCOON_SHEET_STYLE を define し、キーワード SC_SURFACE_NET が ON のときだけ）
+// 前提 include: SpiderCocoon_Noise → Common → Thread → Lighting → SpiderGoo_Shading → SpiderCocoon_Goo → 本ファイル
+//               （CocoonDecal.shader が SC_COCOON_SHEET_STYLE 定義・_GooBeadFreq 解除後に読み込み）
 // ---------------------------------------------------------------------------
 
 // ---- 蜘蛛の巣ドレープの帯の並べ方 ----
@@ -58,30 +26,19 @@ float _SheetLayerTwist;    // 層ごとの回転 度
 float _SheetLayerShift;    // 2 枚目以降の模様のずれ m
 float _SheetLayerOpacity;  // 外側の層ごとの不透明度倍率
 float _SheetSeamBlend;     // 0 より大きい = 継ぎ目の無いらせんの巻き方（上の「継ぎ目」。値の大きさは見ない）
-// らせんの巻き方を入れるパスか。部位の繭は外殻のパス（GROUP_SHELL / GROUP_SHELL_DEPTH）だけで描くので、
-// その 2 パスの画素シェーダーが最初に true にする。ほかのパスは false のままで、コンパイラがらせんの処理ごと消す
-// （全パスに展開すると、シェーダーが大きくなるため）。
+// 外殻パス（GROUP_SHELL / GROUP_SHELL_DEPTH）のみ true に設定し他パスではコンパイラにらせん分岐を除去させる
 static bool SCS_SeamlessPass = false;
-// らせんの本数を丸める基準の太さ（軸からの距離 m。胴くらい）。ここで元の傾きに一番近くなるよう本数を決める
+// らせん本数 N を元の傾きへ合わせる基準半径 (m)
 #define SCS_HELIX_REF_RADIUS 0.15
-// らせんの巻き方での膜の張り方（第4版）。格子に丸い穴を空ける膜（STG_GooField）はやめ、
-// 束の輪郭を「膜の量」に応じた厚みだけ太らせて、束どうしの間を埋める膜にする。
-//   帯はほぼ水平なので、格子の穴は帯の向きに一列（約 13 cm おき）に並ぶ。束の間が少し開いた所で
-//   隣り合う 2 つだけが見え、同じ高さに並ぶ「目」になった（第14往復は丸い穴、第16往復は横長の切れ目）。
-//   太らせる膜なら穴は束の間の細長いすき間にしかならず、帯のすき間と同じ形になる。
-// SCS_HELIX_WEB_FILL: 膜が一番多い所での厚み（帯の幅 = 1）。束の間の狭いすき間はここで埋まる。
-// SCS_HELIX_WEB_COVER0: 膜の量（cover）がこれ以下の所は膜なし（束だけ）。
+// らせん用膜パラメータ: ほぼ水平な帯で格子穴が横並びの「目」になるのを避けるため、
+// 束輪郭の太らせ厚み（cover が SCS_HELIX_WEB_COVER0 超から最大 SCS_HELIX_WEB_FILL）で膜を表現。
 #define SCS_HELIX_WEB_FILL   0.06
 #define SCS_HELIX_WEB_COVER0 0.3
-// 玉（くびれ）の強さ・細かさ。デカールには繭の意味の _GooBeads / _GooBeadFreq が
-// 既にあるので、蜘蛛の巣ドレープ用は別名にする（下の #define で付け替える）。
+// 繭用の _GooBeads / _GooBeadFreq と衝突しないよう蜘蛛の巣ドレープ用は別名で宣言
 float _SheetBeads;
 float _SheetBeadFreq;
 
-// 蜘蛛糸の距離場（STG_GooField）を、玉の 2 つだけ別名の uniform で読み込む。
-// SpiderThread_Goo.cginc は _GooBeads / _GooBeadFreq を「使う」だけで宣言はしないので、
-// 読み込む間だけ名前を付け替えれば、繭の _GooBeads（0.15 / 14）と衝突しない。
-// 束・膜の設定（_GooStrands / _GooWidth / … / _GooWebHole）はこの include で宣言される。
+// SpiderThread_Goo.cginc の玉パラメータ 2 つを一時的に _SheetBead* へ付け替えて include
 #define _GooBeads    _SheetBeads
 #define _GooBeadFreq _SheetBeadFreq
 #include "SpiderThread_Goo.cginc"
@@ -123,10 +80,8 @@ bool SCS_ShadeAndBlendSheetLayer(float dM, float rM, float2 g, float x, float fr
     return earlyStop && (accA * windFade >= stopAlpha);
 }
 
-// 帯の層を重ねた色を、メートル座標 m（a = 体の周りを回る長さ, h = 軸方向の高さ）で求める。
-// 戻り値 accRGB は事前乗算の蓄積色、accA は不透明度（巻きアニメの windFade は掛けない）。
-// 画面微分（fwidth / ddx / ddy）もテクスチャも使わないので、分岐の中で呼んでもよい。
-// AA 幅 aaM は呼び出し側が分岐の外で求めて渡す。中身は第12往復までの SC_ShadeSheetAtExUnclippedStop のループそのまま。
+// 帯の層重ね評価（メートル座標 m = (周長 a, 軸高 h)）。戻り値は事前乗算色と α（windFade 未乗算）。
+// 画面微分・テクスチャ未使用のため分岐内呼び出し可（AA 幅 aaM は分岐外で算出して渡す）。
 void SCS_SheetLayers(float2 m, float aaM, float3 N, float3 Tc, float3 axisDir, float3 L, float3 V, float wet,
                      float band, float alongMul, int layers, float edge01,
                      bool earlyStop, float stopAlpha, float windFade, bool alphaOnly,
@@ -180,12 +135,8 @@ void SCS_SheetLayers(float2 m, float aaM, float3 N, float3 Tc, float3 axisDir, f
     }
 }
 
-// らせんの巻き方用の粘液の距離場（STG_GooField の代わり。尻尾度 tailT = 0 のときと同じ束を描く）。
-// 束の部分は STG_GooField と同じ式。違いは束の間の膜だけ:
-//   STG_GooField は膜に格子の丸い穴を空けるが、ここでは束の輪郭を厚み m だけ太らせた形を膜にする
-//   （m は膜の量 cover が SCS_HELIX_WEB_COVER0 を超えた所から直線で増える。上の SCS_HELIX_WEB_FILL の説明）。穴が格子に並ばないので、
-//   同じ高さに小さな穴が 2 つ並ぶ「目」はできない。開く所は、束どうしが離れて m より広く空いた細長いすき間だけ。
-// 出力の意味は STG_GooField と同じ（dist は帯の幅単位の符号付き距離、grad は外向き、radius は束の半径）。
+// らせん巻き用粘液距離場（束は STG_GooField の tailT=0 と同式、膜は束輪郭のオフセット膨張で格子穴を排した細長隙間のみを形成）。
+// 出力: dist（帯幅単位の符号付き距離）, grad（外向き）, radius（束半径）
 void SCS_HelixGooField(float2 uv, out float dist, out float2 grad, out float radius)
 {
     float x = uv.x;
@@ -246,9 +197,7 @@ void SCS_HelixGooField(float2 uv, out float dist, out float2 grad, out float rad
         float sheet = dist - m;                                   // 束を太らせた距離（帯の幅単位）
         float band  = max(cLo - y, y - cHi);                      // 束の間の範囲だけに張る
         float dm    = max(sheet, band);
-        // 束との合わせは滑らかな最小（STG_SMin）にしない。滑らかな最小だと m = 0 でも束が (k−m)²/(4k) 太り、
-        // 外側の束の内側に陰影の向きが逆になる筋も出るため。膜は束を太らせた形なので、
-        // 外向き grad と半径 radius は束のものをそのまま使う（格子の穴の目安 _GooWebRows はもう使わない）
+        // STG_SMin では m=0 でも束太り・内側反転陰影が出るため min(dist, dm) で合成（_GooWebRows 未使用）
         dist = min(dist, dm);
     }
 
@@ -256,14 +205,8 @@ void SCS_HelixGooField(float2 uv, out float dist, out float2 grad, out float rad
     grad = (gl > 1e-4) ? grad / gl : float2(0.0, 1.0);
 }
 
-// 継ぎ目の無い「らせんの巻き方」で、帯の層を重ねた色を求める（_SheetSeamBlend > 0 の外殻のパスだけ）。
-// u = 角度 / 2π（-0.5..0.5。継ぎ目で 1 飛ぶ）、h = 軸方向の高さ m、rhoM = 軸からの距離 m。
-// 戻り値は SCS_SheetLayers と同じ（事前乗算の蓄積色と不透明度。windFade は掛けない）。
-// 画面微分もテクスチャも使わない（AA 幅 aaM は呼び出し側が分岐の外で求めて渡す）。
-// 1 周ずれた所（u ± 1）で同じ値になる理由:
-//   v = h / dh − N u は N（整数）だけ変わる → 帯の番号 bi が N 変わり、帯の中の位置 y は同じ。
-//   帯に沿う座標 x ∝ (u + bi / N) は (u + 1) + (bi − N) / N = u + bi / N で同じ。
-//   ほつれ・ツヤの乱れは x の関数なので同じ。層のずれは u と h に足す定数なので同じ。
+// シームレスらせん巻き版（u = ang/2π ∈ [-0.5, 0.5], h = 軸高 m, rhoM = 軸距離 m）。
+// 周回境界 u ± 1 で v が整数 N シフトし、x ∝ (u + bi/N) が不変となるためほつれ・ツヤも完全連続。
 void SCS_SheetLayersHelix(float u, float h, float rhoM, float aaM, float3 N, float3 Tc, float3 axisDir,
                           float3 L, float3 V, float wet, float band, float alongMul, int layers, float edge01,
                           bool earlyStop, float stopAlpha, float windFade, bool alphaOnly,
@@ -284,8 +227,7 @@ void SCS_SheetLayersHelix(float u, float h, float rhoM, float aaM, float3 N, flo
         if (li >= layers) break;
         float lf = (float)li;
 
-        // 元の向き（度）と、帯の縦の間隔 dh（元の帯を高さの向きに測った幅。帯の太さはこれで元と同じ）
-        // 帯の向きは 180° 周期なので -90..90 へ畳んでから ±80 に抑える（170° は -10° として扱う。畳まないと 80° の縦の帯に化ける）
+        // 帯向きを 180° 周期 [-90, 90] へ折り畳み ±80° に制限して縦帯化を防止
         float rot = _SheetRotation + lf * _SheetLayerTwist;
         rot -= 180.0 * round(rot / 180.0);
         rot = clamp(rot, -80.0, 80.0);
@@ -323,12 +265,12 @@ void SCS_SheetLayersHelix(float u, float h, float rhoM, float aaM, float3 N, flo
 
         float  d, r;
         float2 g;
-        // 膜に格子の穴を空けない距離場（上の SCS_HelixGooField。縦横比は穴の丸さにしか使わないので要らない）
+        // 格子穴なし距離場（アスペクト補正不要）
         SCS_HelixGooField(float2(x, y), d, g, r);
         float dM = d * bandHere;                 // メートルへ戻す
         float rM = max(r * bandHere, 1e-5);
 
-        // ほつれ: 帯に沿って滑らかに変わる位置で細る（帯の番号の乱数だと、継ぎ目で番号が N 飛んで値が変わるため）
+        // ほつれ: シーム跨ぎで番号 bi が N 飛んでも連続するよう帯沿い座標 x のノイズを使用
         float cut  = SC_ValueNoise1(x * 0.37 + lf * 19.0 + 5.0) * 0.7;
         float fray = smoothstep(cut, cut + 0.3, edge01);
         dM += rM * (1.0 - fray);
@@ -339,11 +281,8 @@ void SCS_SheetLayersHelix(float u, float h, float rhoM, float aaM, float3 N, flo
     }
 }
 
-// ローカル点 localPos（繭の上の点）を、蜘蛛の巣ドレープ風に塗る。戻り値は straight alpha。
-// 引数は SC_ShadeCocoonAtExUnclipped と同じ。隙間でも discard はしない
-// （呼び出し側の SC_ShadeCocoonAtEx / 殻のパスが α で捨てる）。
-// earlyStop / stopAlpha は深度パス用（SpiderCocoon_Goo.cginc の SC_CompositeGooUnclippedStop と同じ意味）。
-// 最後に巻きアニメの windFade を掛けるので、途中の判定にも windFade を掛けて比べる。
+// ローカル点 localPos を蜘蛛の巣ドレープ風に評価（straight alpha、隙間でも discard しない）。
+// earlyStop / stopAlpha は深度パス用（windFade 乗算値で判定）。
 fixed4 SC_ShadeSheetAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N,
                                       float3 colX, float3 colY, float edge01,
                                       bool earlyStop, float stopAlpha, bool alphaOnly)
@@ -385,8 +324,7 @@ fixed4 SC_ShadeSheetAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N
 
     float3 accRGB;            // 事前乗算の蓄積色（内側→外側の over 合成）
     float  accA;
-    // 継ぎ目の無いらせんの巻き方（_SheetSeamBlend > 0 の外殻のパスだけ。上の「継ぎ目」）。
-    // 分岐の中は画面微分を使わない（aaM は上で求めた）ので、分岐で 1 px の線は出ない
+    // シームレスらせん分岐（画面微分は上で確定済みのため分岐境界の 1px 線は発生しない）
     [branch] if (SCS_SeamlessPass && _SheetSeamBlend > 0.0)
     {
         SCS_SheetLayersHelix(ang / UNITY_TWO_PI, m.y, rhoM, aaM, N, Tc, axisDir, L, V, wet, band, alongMul,
@@ -394,7 +332,7 @@ fixed4 SC_ShadeSheetAtExUnclippedStop(float3 localPos, float3 worldPos, float3 N
     }
     else
     {
-        // 前と同じ巻き方（網つきの全身の繭・ほかのパス。前と同じ計算・同じ値）
+        // 通常マッピング（網付き全身繭・他パス用）
         SCS_SheetLayers(m, aaM, N, Tc, axisDir, L, V, wet, band, alongMul, layers, edge01,
                         earlyStop, stopAlpha, windFade, alphaOnly, accRGB, accA);
     }

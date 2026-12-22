@@ -7,18 +7,14 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 // =============================================================================
-// SpiderSilkLookValidator — 質感 21 項目が全対応シェーダーでそろっているかの自動チェック。
+// SpiderSilkLookValidator — 質感 21 項目が全対応シェーダーで一致しているかの検証。
 //
-//  ShaderLab の Properties ブロックは include できないので、対応する各 .shader に
-//  同じ行を書き写して管理している。書き写し漏れ（範囲・既定値の違いなど）があると
-//  「継承元の値をそのまま写す」前提が崩れるので、ここで機械的に確かめる。
-//   ・Properties: 型・範囲・既定値（完全一致）・フラグ・属性（[Header] などの装飾は除く）
-//   ・_SilkLookLink が巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網にだけある（Vector・既定値 0・HideInInspector）
-//   ・HLSL: 質感 21 個の uniform 宣言は CGINC/SpiderSilk_Look.cginc の 1 か所だけ
-//
-//  実行: メニュー Tools/SpiderShader/質感プロパティの一致チェック、
-//        およびシェーダー・cginc の取り込み後（問題があるときだけ Console に警告）。
-//  一致していない間は、自動同期（SpiderSilkLook.Sync）を止める。
+//  ShaderLab の Properties は include できないため各 .shader 間の書き写しずれを検出し、
+//  不一致がある間は自動同期（SpiderSilkLook.Sync）を停止する。
+//   ・Properties: 型・範囲・既定値・フラグ・属性（[Header] 等の装飾を除く）
+//   ・_SilkLookLink が継承先 7 シェーダー（SpiderWeb / Cocoon / CocoonMesh / CocoonDecal /
+//     CocoonBodyWrap / SpiderWebDrape / SpiderSilkNet）にのみ存在すること（Vector・既定値 0・HideInInspector）
+//   ・HLSL: 質感 21 項目の uniform 宣言が CGINC/SpiderSilk_Look.cginc のみに存在すること
 // =============================================================================
 public static class SpiderSilkLookValidator
 {

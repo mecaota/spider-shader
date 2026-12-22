@@ -2,19 +2,8 @@ using UdonSharp;
 using UnityEngine;
 
 /// <summary>
-/// 多数の <see cref="SurfaceContactDeformer"/> を1つの PostLateUpdate から駆動する管理役。
-///
-/// 巣を全ての木の麓に置くと100個以上になり、各自が PostLateUpdate を回すと
-/// アイドル時でも毎フレーム重い（1個数µs×100個）。そこで各 Deformer は
-/// PostLateUpdate を持たず、「捕縛が有効になった or ローカルがトリガー内に入った」
-/// ときだけこのマネージャへ Register し、外れたら Unregister する。
-/// マネージャはアクティブな Deformer（通常0〜数個）だけ Tick() する。
-///
-/// PostLateUpdate を持つ UdonBehaviour はこの1個だけなので、アイドル時のコストは
-/// マネージャ1個分に収まる。シーンに1個だけ置くこと。
-///
-/// くっついている間の減速は、以前はここで行っていたが restraint の PlayerMovementLock へ移した
-/// （各 Deformer の localStuckReceivers から「くっついた」「全部はがれた」を送る）
+/// 多数の <see cref="SurfaceContactDeformer"/> を単一の PostLateUpdate で駆動するマネージャ（シーンに 1 個配置）。
+/// 捕縛中またはローカルプレイヤーがトリガー内の Deformer のみ登録・Tick し、待機時の負荷を抑える。
 /// </summary>
 [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
 public class SurfaceContactDeformerManager : UdonSharpBehaviour

@@ -3,7 +3,7 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// 段階3のミップと圧縮。被覆率は浮動小数点で面積平均してから各レベルをR8へ量子化する。
+/// SpiderWebDrape 用テクスチャ配列のミップ生成と圧縮。被覆率は浮動小数点で面積平均してから各レベルを R8 へ量子化する。
 /// 形状の平均距離だけで遠景を判定しないため、被覆率は形状と別に保持する。
 /// </summary>
 internal static class SpiderGooSheetTextureUtility

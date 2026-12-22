@@ -1,5 +1,3 @@
-// このファイルは C# の null 許容の注釈（nullable）を使わない書き方をしている。利用側のプロジェクトが
-// 追加のコンパイラ引数（csc.rsp の -nullable:enable など）で注釈を有効にしても警告が出ないよう、明示的に無効にする。
 #nullable disable
 using System;
 using System.Collections.Generic;
@@ -17,31 +15,12 @@ using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 // =============================================================================
-// SpiderWebLilToonBaker.cs — 蜘蛛の巣（mecaota/SpiderWeb）を lilToon に焼き込む（Editor 専用）
+// SpiderWebLilToonBaker.cs — mecaota/SpiderWeb をテクスチャに焼いて lilToon へ変換（Editor 専用）
 //
-//  巣の模様（縦糸・横糸・粘液）は、シェーダーが画素ごとに計算している。これをテクスチャに焼いて、
-//  lilToon（Cutout + alpha to coverage、または Transparent）のマテリアルに差し替える。
-//  画素ごとの計算が無くなるので描画は軽くなるが、揺れ・触れたときの変形・体への巻き付き・近接表示など、
-//  シェーダーの動きは失われる。
-//
-//  ■ 流れ
-//    1. Analyze  : 焼けるか、失われる機能と注意事項を調べる（何も変えない）
-//    2. 同意画面 : SpiderWebLilToonBakeWindow が一覧を出し、ユーザーが同意したときだけ「同意の印」を作る
-//    3. Bake     : 同意の印が無い・内容が変わった場合は断る。焼いて、控えのコンポーネントを付けて、差し替える
-//    4. Revert   : 控え（SpiderWebBakeBackup）から元のマテリアルと設定に戻す
-//
-//  ■ lilToon への依存
-//    lilToon は任意の依存。lilToon を入れていないプロジェクトでもコンパイルが通るよう、lilToon の型は直接使わない。
-//    シェーダーは Shader.Find、マテリアルの設定関数はリフレクションで探す。無ければ焼き込みは使えない。
-//
-//  ■ ワールド側のスクリプト
-//    巣のレンダラーを参照しているスクリプトは、名前を知らなくても「参照している」と注意を出す。
-//    焼くと効かなくなる演出を持つスクリプトは、ワールド側の Editor コードから RegisterKnownScript で
-//    名前と説明を登録すると、確認画面に【重大】として出る（焼けないものは blocksBake = true で断る）。
-//
-//  ■ 焼いた色
-//    「光や見る向きに依らない色」（正面から見て、正面から照らした丸い断面の色。リム・艶・輪郭線を含む）。
-//    シーン光の明暗は焼かず、lilToon のライティングに任せる（_AsUnlit = 1 − シーン光の反映度）。
+//  ・Analyze → 同意画面（SpiderWebLilToonBakeWindow）で生成した同意トークン検証 → Bake → Revert の流れで扱う。
+//  ・lilToon は任意依存とし、シェーダー名とリフレクションで参照することで未導入環境でもコンパイルを通す。
+//  ・ワールド固有の連動スクリプトは RegisterKnownScript で確認画面へ【重大】項目またはブロッカーとして登録できる。
+//  ・ベイク色は正面光基準の断面色（リム・艶・輪郭線込み）とし、シーン光反映は lilToon の _AsUnlit へ変換する。
 // =============================================================================
 
 public enum SpiderWebBakeMode
@@ -1164,11 +1143,10 @@ public static class SpiderWebLilToonBaker
         bool prevSRGB = GL.sRGBWrite;
         try
         {
-            // 巣のマテリアルの値を、巣のシェーダーの Properties の型どおりに写す（動き・光の分はあとで 0 にする）。
-            // 色の注意: 巣のシェーダーは Properties で「Color」と書いた値を、Unity が Linear に直して受け取る。
-            //   焼き込み用シェーダーには Properties が無いので、Unity は直さない（2026-10-14 に実測。SetColor でも同じ）。
-            //   そこで、ここで Linear に直した値を入れる（[Gamma] の付いた色は直さない）。
-            //   ※ CopyPropertiesFromMaterial で写すと、Unity が直す印も一緒に写るので使わない（二重に直してしまう）
+            // 元の Properties にある Color は Unity が自動で Linear 変換して渡すが、ベイク用シェーダーには
+            // Properties 宣言が無いため自動変換されない（SetColor でも同様）。
+            // そのため Linear 空間では [Gamma] 以外の色を明示的に .linear へ変換して SetVector で渡す。
+            // CopyPropertiesFromMaterial は変換フラグも引き継いで二重変換になる場合があるため使わない。
             Shader webShader = plan.Source.shader;
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
             for (int i = 0; i < webShader.GetPropertyCount(); i++)
@@ -1446,14 +1424,9 @@ public static class SpiderWebLilToonBaker
     }
 
     /// <summary>
-    /// 控えから、焼く前のマテリアルとレンダラーの設定に戻し、控えのコンポーネントを外す（Undo 1 回分）。
-    /// ・元のマテリアルが無ければ（mode が RecreateFromSnapshot なら、あっても）控えの値から作り直して
-    ///   restoreFolder（空なら焼いたフォルダの Restored）に保存する。元がマテリアルバリアントでも、親の無い普通のマテリアルになる。
-    ///   restoreFolder は Assets/ の下のフォルダ（.. を含まない）。違反なら何も変えずに ArgumentException で断る。
-    /// ・元のマテリアルが焼いたあとで編集されていたら、その違いを結果に並べる（UseOriginal のときは今の値のまま使う）。
-    /// ・prefab のインスタンスでは、焼く前に上書きでなかった値は、代入ではなく prefab の値へ戻す（上書きを残さない）。
-    ///   ただし作り直したマテリアルのスロットは、上書きとして残す（prefab の値へ戻すと、作り直したマテリアルが使われない）。
-    /// 焼いたアセットは消さない。
+    /// バックアップから元のマテリアル・レンダラー設定を復元し、SpiderWebBakeBackup を削除する（Undo 1 回分）。
+    /// 欠損時や RecreateFromSnapshot 指定時は restoreFolder（既定は出力先/Restored）へ非バリアントとして再生成する。
+    /// prefab インスタンスでは、焼く前に未オーバーライドだった項目は prefab 値へ戻す（再生成スロットを除く）。
     /// </summary>
     public static SpiderWebRevertResult Revert(SpiderWebBakeBackup backup, string restoreFolder = "", SpiderWebRevertMode mode = SpiderWebRevertMode.UseOriginal)
     {

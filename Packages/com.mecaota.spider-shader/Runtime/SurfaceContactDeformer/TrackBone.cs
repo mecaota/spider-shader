@@ -1,8 +1,6 @@
 // SurfaceContactDeformer の追従ボーン指定用 enum。
-// UdonSharp では UnityEngine.HumanBodyBones の「配列」が Udon に露出しておらず
-// コンパイルできないため、同じ整数値を持つ自作 enum を配列で使う
-// （U# はユーザー定義 enum の配列を int[] として扱い、インスペクターは EnumPopup で描く）。
-// 実行時は (HumanBodyBones)(int)bone でそのまま変換できる。
+// UdonSharp では UnityEngine.HumanBodyBones[] が Udon に露出されずコンパイル不可のため、
+// 同じ整数値を持つ自作 enum 配列として扱い、実行時に (HumanBodyBones)(int)bone で変換する。
 public enum TrackBone
 {
     Hips = 0,
@@ -35,5 +33,5 @@ public enum SurfaceShape
     Plane = 0,    // ローカル XZ 平面、法線 +Y（WebPlane メッシュ）
     Sphere = 1,   // 原点中心の球（標準 Sphere は半径 0.5）
     Cylinder = 2, // Y 軸の円柱（標準 Cylinder は半径 0.5・半高 1）
-    TreeFan = 3,  // 木の幹（ローカル Y 軸）に張り付き地面へ扇形に広がる巣（TreeWebFanBuilder のメッシュ）
+    TreeFan = 3,  // 木の幹（ローカル Y 軸）に張り付き地面へ扇形に広がる巣用メッシュ
 }

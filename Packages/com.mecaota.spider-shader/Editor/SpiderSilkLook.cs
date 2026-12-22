@@ -6,23 +6,21 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 // =============================================================================
-// SpiderSilkLook — 「蜘蛛糸の質感」の継承を扱う中心クラス（エディタ専用・実行時の処理はゼロ）。
+// SpiderSilkLook — 「蜘蛛糸の質感」の継承を扱う中心クラス（Editor 専用・実行時処理なし）。
 //
-//  蜘蛛糸（SpiderSilk）のマテリアルを「継承元」にして、巣（SpiderWeb）・
-//  繭（Cocoon）・デカール・蜘蛛の巣ドレープ系（四角・絡みつき・水玉）・糸の網（SpiderSilkNet）へ、色・陰影・
-//  ツヤ・トゥーン・リムなど 21 個の値（Props）を書き写す。
-//  Web でいえば「元データ（継承元）から派生データ（継承先の値）を作り直す」仕組みで、
-//  継承先の質感は常に継承元から計算し直して決まる（継承先では編集しない）。
+//  蜘蛛糸（SpiderSilk）のマテリアルを継承元とし、7 種の継承先シェーダー
+//  （SpiderWeb / Cocoon / CocoonMesh / CocoonDecal / CocoonBodyWrap / SpiderWebDrape / SpiderSilkNet）へ
+//  色・陰影・ツヤ・トゥーン・リムなど 21 個の値（Props）を書き写す。
+//  継承先の質感は常に継承元から一方向に決定・反映し、継承先側では編集しない。
 //
-//  ・どの継承元を使うかは、継承先マテリアルの隠しプロパティ _SilkLookLink に記録する
-//    （普通のプロパティなので、複製・Material Variant・Undo が Unity 標準の動きになる）。
-//  ・継承元を指定していない継承先は、蜘蛛糸シェーダーの既定値にそろう。
-//  ・値は .mat に普通に保存されるので、VRChat では通常のマテリアルとして動く。
+//  ・どの継承元を使うかは継承先マテリアルの隠しプロパティ _SilkLookLink に記録する
+//    （通常プロパティのため、複製・Material Variant・Undo が Unity 標準どおり動作する）。
+//  ・継承元が未指定の継承先は SpiderSilk の既定値にそろう。
+//  ・同期済みの値は .mat にそのまま保存されるため、VRChat では通常のマテリアルとして動作する。
 //
-// ※ Linear 色空間のプロジェクトでは Material.GetColor / GetVector が、保存されている
-//   色から最下位ビットを落とした値を返す（SetColor は渡した値をそのまま保存する）。
-//   GetColor → SetColor で写すと 1 回ごとに少しずつずれていくので、色は
-//   シリアライズされた生の値（m_SavedProperties）を読んで写す。
+// ※ Linear 色空間では Material.GetColor / GetVector が保存値から最下位ビットを落とした値を返す
+//   （SetColor は渡した値をそのまま保存する）。GetColor → SetColor で写すと 1 回ごとに値がずれるため、
+//   シリアライズされた生の値（m_SavedProperties）を読んで比較・コピーする。
 // =============================================================================
 public static class SpiderSilkLook
 {
@@ -322,7 +320,7 @@ public static class SpiderSilkLook
                BitConverter.SingleToInt32Bits(a.w) == BitConverter.SingleToInt32Bits(b.w);
     }
 
-    /// <summary>継承先の質感が、継承元（継承元なしなら既定値）とビット単位で一致しているか。Broken は true（書かないので）。</summary>
+    /// <summary>継承先の質感が、継承元（未指定なら既定値）とビット単位で一致しているか。Broken は対象外のため true。</summary>
     public static bool IsInSync(Material m)
     {
         var link = GetLink(m);

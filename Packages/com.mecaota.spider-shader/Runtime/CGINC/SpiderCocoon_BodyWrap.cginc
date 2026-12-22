@@ -1,29 +1,23 @@
 // =============================================================================
-//  SpiderCocoon_BodyWrap.cginc — 体の形に沿う袋の頂点変形と、裾の広がりの補正
+// SpiderCocoon_BodyWrap.cginc — 体輪郭に沿う袋繭・ボーン束ねの頂点変形と陰影
 //
-//  Udon が体の 17 か所を MaterialPropertyBlock で渡し、筒のメッシュを体の輪郭へ寄せる。
-//  糸の見た目は含まない。呼ぶ側のシェーダーが塗る。
+// 座標仕様（標準モード: TS_WrapVertex / TS_WrapMapped / TS_ApplyHem）:
+//   - s = 目の高さ(m) / 1.6。関節 float4 = (足元基準ローカル位置 / s, 半径 / s)。
+//     左右 L/R: F(足), K(膝), T(腿), H(指先), W(手首), E(肘), S(肩) ＋ _Pelvis, _Ribs, _Skull。
+//   - _WrapHeight = 高さ / s（シェーダー内では 1e-4 以上にクランプされるためゼロ除算の NaN は起きないが、描画前に有効な高さとボーン座標を設定し、未設定時はレンダラーを無効化する）。
+//   - _Hem.xy = (裾半径 / s, 骨盤からの高さ / s)。x <= 0.215 無効、0.265 で最大。
+//   - メッシュ原点＝高さ中央、スケール = s * (1.75, _WrapHeight, 1.75)。"DisableBatching"="True" 必須。
+//   - TS_NORMAL_FORWARD 定義で法線差分を 5 点中央差分 → 3 点片側差分へ切替。
+//   - TS_WrapMapped の wrap 出力: 立位=袋表面位置、崩れ姿勢=半径 0.17 円筒上の固定位置（中間は補間）。
+//   - 崩れ姿勢時は元メッシュ外・床下・頭上へはみ出すため十分な Bounds を確保すること。
 //
-//  s = 目の高さ(m) / 1.6。関節の float4 = (床からのローカル位置 / s, 半径)。半径は s で割った単位(標準の体格での寸法)。
-//  左右 L/R: F 足, K 膝, T 腿, H 指先, W 手首, E 肘, S 肩。ほかに _Pelvis, _Ribs, _Skull。
-//  _WrapHeight = 高さ / s。0 より大きい値が必須(0 だと頂点が NaN になる)。値を渡すまではレンダラーを無効にする。
-//  _Hem.xy = (裾の半径, 骨盤からの高さ)。半径と同じ単位。_Hem.x が .215 以下で無効、.265 で全部効く。
-//  メッシュは高さの中央が原点、スケール = s * (1.75, _WrapHeight, 1.75)。
-//  頂点をオブジェクト空間の値から作るので、呼ぶ側のシェーダーに "DisableBatching"="True" が必須。
-//  include 前に TS_NORMAL_FORWARD を定義すると、法線は中央差分(5点)から片側差分(3点)に切り替わる。
-//  立位から外れるにつれ全関節の支持平面による包みに移る。TS_WrapMapped の最後の出力は巻き座標(立位では袋の表面の位置、崩れた姿勢では半径 .17 の筒の上の固定の位置。その間は混ぜる)。
-//  TS_BUNDLE 定義時は TS_WrapVertex の代わりに TS_BundleVertex を使う(uv.x は共通筒0、各筒1～4、連結5～7)。_TS_A0～3, _TS_B0～3 は筒ローカルの端点と半径(未使用は最初の組を複写)。
-//  TS_BUNDLE 定義時も、端点を渡すまではレンダラーを無効にする。
-//  崩れた姿勢の袋は、元のメッシュの範囲より横へ広がり、床の下や頭の上へもはみ出すことがある。呼ぶ側でメッシュの Bounds を広げておく。
-//  TS_BUNDLE の頂点は筒ローカル。各筒(uv.x 1～4)は、端点から半径の向きへ r、軸の向きへ両端で 0.575r 外に出る(1 軸あたり最大 約 1.16r)。
-//  r は各筒の _TS_Ai.w で決まり、_TS_Bi.w は使わない。連結の糸の太さは、筒 1 の側の端で _TS_A0.w の 0.68 倍、筒 i の側の端で r の 0.68 倍になる。
-//  共通の筒(uv.x 0)は、端点を半径 .w(A・B とも)の球として包んで丸めるので、水平には端点の広がりに比例して外に出る。
-//  Bounds の余白(端点の範囲の外に足す量。安全な上限): 水平は軸ごとに「その軸の端点の広がりの半分 × 0.24 + 最大の .w × 1.24 + 0.004」、上下は「最大の .w × 1.16」。
-//  UNITY_SETUP_INSTANCE_ID の後で:
-//    float3 posOS, normalWS;
-//    TS_WrapVertex(v.vertex.y, v.vertex.xz, posOS, normalWS); // y は [-.5,.5]、xz は単位ベクトル
-//  裾だけ使う(_LF, _RF, _Pelvis, _Hem が要る):
-//    float cover = TS_ApplyHem(y, TS_HemProfile(), xz); // y と xz は関節と同じ空間。xz は外へ押し出されて書き換わる
+// TS_BUNDLE モード（同梱 CocoonBodyWrap.shader では TS_BundleHullVertex / TS_BundleShade を使用）:
+//   - 入力は頂点座標 vertexOS（y∈[-0.5, 0.5], xz=周方向）と 4 組の両端端点・半径 _TS_A0..3 / _TS_B0..3（xyz=筒ローカル位置, w=半径。未使用組は先頭を複写、未設定時はレンダラー無効化）。
+//   - TS_BundleHullVertex は A/B 全 8 端点の球包絡から単一ハルを生成する（旧 TS_BundleVertex は互換用に残存）。
+//   - Bounds 余白上限: 水平軸ごと「端点半幅 * 0.24 + max(.w) * 1.24 + 0.004」、上下「max(.w) * 1.16」。
+//
+// 呼出例: TS_WrapVertex(v.vertex.y, v.vertex.xz, posOS, normalWS) // y∈[-0.5,0.5], xz 単位ベクトル
+//         TS_ApplyHem(y, TS_HemProfile(), xz) // 関節空間で xz を外向き押し出し
 // =============================================================================
 #ifndef SPIDER_COCOON_BODYWRAP_INCLUDED
 #define SPIDER_COCOON_BODYWRAP_INCLUDED
@@ -125,7 +119,7 @@ float3 TS_Shell(float y, float2 n, float2 skirt)
     return float3(p.x,y,p.y);
 }
 
-// 水平8方向の支持平面。両端の球を含む半空間は、その間のカプセルも含む。
+// 水平 8 方向＋傾斜方向の支持平面ハル（両端球を含む半空間でカプセルを包絡）
 struct TS_Hull
 {
     float4 sides, down, up, low, high, a, b, c, d;

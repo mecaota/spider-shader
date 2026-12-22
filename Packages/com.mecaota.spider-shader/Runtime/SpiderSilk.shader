@@ -1,44 +1,25 @@
 // =============================================================================
-// SpiderSilk.shader — 蜘蛛糸シェーダー（トレイルパーティクル用）
+// SpiderSilk.shader — 蜘蛛糸シェーダー (VRChat / Unity 6000.0 / Built-in RP)
 //
-//  - Trail Renderer / Particle System の Trails モジュールで使う前提の
-//    リボン（帯）用シェーダー。帯の長さ方向に数本の糸が走る。
-//  - 乾いた糸モードの糸（太さの乱雑性・うねり・トゥーン陰影・リムライト・レイヤー重ね）は
-//    CGINC/SpiderCocoon_Compose.cginc の SC_CompositeLayers で描く。いまこれを使うのは蜘蛛糸だけで、
-//    繭は粘液の帯（SpiderCocoon_Goo.cginc）で描く。ノイズ・糸の位相・リムライトなどの
-//    部品（SpiderCocoon_Common / Noise / Thread / Lighting）は繭・巣と共通。
-//  - 色・ツヤなどの質感 21 項目は、巣・繭などの「継承元」としてここで決める（SpiderSilk_Look.cginc）。
-//  - 揺れアニメ: 糸のパターンを帯の幅方向へ sin 波でずらし、蜘蛛糸が
-//    左右にたなびいているように見せる（ジオメトリは動かさないので
-//    トレイルの軌跡そのものは崩れない）。
-//  - Gravity Sag > 0 は頂点をワールド下方向へたわませる。両端は固定。
-//    Particle streams: Position, Color, UV, StableRandomXYZW。Color.b に経路比率。
-//    経路上の位置が分からないマテリアル（_GravityUseUV と _GravityTrailColor が両方 0）ではたわませない。
-//
-//  UV の前提（Unity のトレイルが生成する標準の UV）:
-//    uv.x = 軌跡に沿った方向（Texture Mode: Stretch なら 0..1、Tile なら連続増加）
-//    uv.y = 帯の幅方向 0..1
-//  糸の位相 t = uv.x*cx + uv.y*cy なので、cy=_WindingCount が「幅方向に並ぶ
-//  糸の本数」、cx=tan(_FiberAngle) が「軌跡に対する糸の傾き」になる。
-//  頂点カラー（Color over Lifetime / Trail の Color）を最後に乗算するので、
-//  尻尾に向かって糸がフェードアウトする表現はパーティクル側で設定できる。
-//
-//  粘液モード（_GooEnable / キーワード _GOO_ON）:
-//    細い繊維を並べる代わりに、帯の中へ数本の太い「粘液の束」を距離場で描く
-//    （丸い断面のトゥーン陰影・白いハイライトの筋・輪郭線・束同士の融合と
-//    糸引き・くびれた玉）。実装は CGINC/SpiderThread_Goo.cginc。
-//    頂点アルファは「尻尾ほど細く伸びる」量にも使う（_GooTailThin）。
-//    トレイルの Texture Mode は Tile 推奨（uv.x がメートル単位になり、
-//    玉や蛇行の間隔がトレイルの長さに関係なく一定になる）。
+//  用途: Trail Renderer / Particle System Trails / LineRenderer のリボン上に糸を描画。
+//        乾いた糸（SpiderCocoon_Compose.cginc）と粘液モード（_GOO_ON: SpiderThread_Goo.cginc）に対応。
+//        質感 21 項目（SpiderSilk_Look.cginc）の継承元として機能。
+//  座標規約: uv.x = 軌跡方向（粘液・重力たゆみや通常の吊り糸の LineRenderer は Tile 推奨。SurfaceContactDeformer の粘液糸など正規化経路位置を uv.x で使う LineRenderer は Stretch）、uv.y = 帯幅（0..1）。
+//            Particle Trails は Custom Vertex Streams（Position, Color, UV, StableRandom.xyzw）で乱数供給。
+//  主要機能: トレイル揺れアニメ、重力のたわみ（_GravitySag、両端固定）。
+//  パス構成（Queue: Transparent-10 = 2990。巣・繭より先に描画）:
+//    Pass 0 DEPTHSOLID : 不透明度 0.5 以上の芯の深度とステンシル [_SilkStencilBit]（既定 64）を記録
+//    Pass 1 FORWARD    : 帯全体の半透明描画
+//  前提: メイン Directional Light＋環境光のみ対応（ポイント/スポット・投影影なし）。
 // =============================================================================
 Shader "mecaota/SpiderSilk"
 {
     Properties
     {
-        // ※ 質感（Look）21 個（_Goo の色・陰影・光沢・粘液感 / トゥーン / リム）は 6 シェーダー
-        //   （蜘蛛糸・蜘蛛の巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網）で
+        // ※ 質感（Look）21 個（_Goo の色・陰影・光沢・粘液感 / トゥーン / リム）は 8 シェーダー
+        //   （蜘蛛糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ・糸の網）で
         //   名前・型・範囲・既定値を完全一致させる（一覧: Editor/SpiderSilkLook.cs、宣言: CGINC/SpiderSilk_Look.cginc）。
-        //   巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網ではこの値を「継承元の蜘蛛糸マテリアル」から受け継ぐ。
+        //   蜘蛛糸以外の 7 シェーダーではこの値を「継承元の蜘蛛糸マテリアル」から受け継ぐ。
         // カテゴリ分け・共通/固有の区別は CustomEditor（SpiderCocoonShaderGUI）が担当。
         // [Header] は Editor スクリプトが無い環境（標準インスペクタ）向けの
         // フォールバック表示。カスタム GUI 側は Header 装飾をスキップして描く。
@@ -243,7 +224,7 @@ Shader "mecaota/SpiderSilk"
                 o.uv       = v.uv;
                 if (_GravityUseUV > 0.5) o.uv.x *= _GravityLineLength;
                 o.color    = v.color;
-                // Tile-mode PercentageAlongTrail is not normalized in Unity 2022.3.
+                // Tile-mode PercentageAlongTrail is not normalized in ParticleSystem (Unity 6000.0).
                 // Dedicated shot materials reserve blue for Color over Trail 0..1.
                 if (_GravityTrailColor > 0.5 && _GravityUseUV < 0.5) o.color.b = 1.0;
                 return o;
@@ -332,7 +313,7 @@ Shader "mecaota/SpiderSilk"
             // （戻り値の色は使わないので、色と光の計算はコンパイラが省く）
             fixed4 fragDepth(v2f_t i) : SV_Target
             {
-                // ★ 早い棄却（2026-10-14 軽量化。結果は最後の clip と同じ）
+                // ★ 早い棄却（軽量化。結果は最後の clip と同じ）
                 //   最後の不透明度 = 糸の模様の不透明度 × 頂点アルファのフェード × 帯の縁のフェード（frag と同じ式）。
                 //   模様の不透明度には上限があるので、上限 × フェードが芯の境目に届かない画素
                 //   （尻尾の消えかけ・帯の縁）は、模様の計算の前に捨てる。
