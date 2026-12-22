@@ -3,6 +3,7 @@
     "rootNamespace": "",
     "references": [
         "com.mecaota.spider-shader",
+        "com.mecaota.spider-shader.WebBake",
         "UdonSharp.Editor",
         "UdonSharp.Runtime"
     ],
@@ -20,6 +21,16 @@
             "name": "com.vrchat.base",
             "expression": "",
             "define": "SPIDER_SHADER_VRCSDK"
+        },
+        {
+            "name": "com.vrchat.worlds",
+            "expression": "",
+            "define": "SPIDER_SHADER_WORLDS"
+        },
+        {
+            "name": "com.vrchat.avatars",
+            "expression": "",
+            "define": "SPIDER_SHADER_AVATARS"
         }
     ],
     "noEngineReferences": false
