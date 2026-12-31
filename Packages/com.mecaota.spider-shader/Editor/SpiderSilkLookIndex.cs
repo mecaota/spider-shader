@@ -5,8 +5,8 @@ using UnityEditor;
 using UnityEngine;
 
 // =============================================================================
-// SpiderSilkLookIndex — プロジェクト内の継承元（SpiderSilk）と継承先 7 シェーダー
-// （SpiderWeb / Cocoon / CocoonMesh / CocoonDecal / CocoonBodyWrap / SpiderWebDrape / SpiderSilkNet）の一覧。
+// SpiderSilkLookIndex — プロジェクト内の継承元（SpiderSilk）と継承先 6 シェーダー
+// （SpiderWeb / Cocoon / CocoonMesh / CocoonDecal / CocoonBodyWrap / SpiderWebDrape）の一覧。
 //
 //  全 .mat をロードすると重いため、テキスト形式 .mat 先頭（m_Shader 行）の GUID で絞り込んで読み込む。
 //  未保存変更（dirty）はメモリ上のシェーダーで補い、.mat の変更時は差分更新、

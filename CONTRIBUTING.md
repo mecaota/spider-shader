@@ -19,7 +19,6 @@ Packages/com.mecaota.spider-shader/   パッケージ本体（VCC で配布さ�
     SurfaceContactDeformer/           接触追従の変形の Udon
     WebDrape/                         体に覆いかぶさる変形を駆動する Udon（SpiderWebDrapeDriver）
     WebBake/                          巣の lilToon 焼き込みの控え（エディター専用のコンポーネント）
-    SilkNet/                          糸の網の標準マテリアル（Materials/）・メッシュ（Meshes/）・焼いた絵柄（Patterns/）
   Editor/                             カスタムインスペクタ・各種エディターツール（Editor 専用）
     SpiderCocoonShaderGUI.cs          全シェーダー共通のカスタムインスペクタ（繭プロジェクターを除く）
     SpiderSilkLook*.cs                質感の継承（同期・パネル・一覧・一致チェック）
@@ -27,7 +26,6 @@ Packages/com.mecaota.spider-shader/   パッケージ本体（VCC で配布さ�
     SpiderGooSheet*.cs                蜘蛛の巣ドレープの模様の焼き込み・管理パネル
     WebPlaneMeshGenerator.cs          蜘蛛の巣用の平面メッシュ生成ツール
     CocoonGroupLinkerEditor.cs        CocoonGroupLinker のインスペクタ補助
-    SilkNet/                          糸の網の絵柄生成器（SilkNetPatternCore.cs）・焼き直し・メッシュ生成・マテリアル補助
     SpiderWeb*Bake*.cs                巣の lilToon 焼き込み（確認画面・控え・ビルド除去、スナップショット用を含む）
     Shaders/, CGINC/                  焼き込み用シェーダー（蜘蛛の巣ドレープ用と、巣の lilToon 焼き込み用の SpiderWebBaker.shader）
   Presets/                            標準プリセット（SpiderShaderPreset アセット）
@@ -50,10 +48,10 @@ Website/                              配布ページのテンプレート
 
 | CGINC | 役割 | 使うシェーダー |
 |---|---|---|
-| `SpiderSilk_Look.cginc` | 質感 21 項目の uniform 宣言（**宣言はここだけ**） | 繭プロジェクターを除く全 8 シェーダー（`SpiderCocoon_Common` / `SpiderGoo_Shading` 経由） |
+| `SpiderSilk_Look.cginc` | 質感 21 項目の uniform 宣言（**宣言はここだけ**） | 繭プロジェクターを除く全 7 シェーダー（`SpiderCocoon_Common` / `SpiderGoo_Shading` 経由） |
 | `SpiderCocoon_Core.cginc` | 繭系シェーダー共通の標準 include スタック | 繭・繭メッシュ・体に沿う繭（CocoonBodyWrap） |
-| `SpiderGoo_Shading.cginc` | 粘液の塗り（丸い断面・トゥーン・ハイライト・輪郭線・透け） | 糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ・糸の網 |
-| `SpiderCocoon_Common.cginc` / `SpiderCocoon_Noise.cginc` / `SpiderCocoon_Thread.cginc` / `SpiderCocoon_Lighting.cginc` | 共通の uniform・ノイズ・糸の位相・リムライト・陰影・揺れ | 糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ・糸の網 |
+| `SpiderGoo_Shading.cginc` | 粘液の塗り（丸い断面・トゥーン・ハイライト・輪郭線・透け） | 糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ |
+| `SpiderCocoon_Common.cginc` / `SpiderCocoon_Noise.cginc` / `SpiderCocoon_Thread.cginc` / `SpiderCocoon_Lighting.cginc` | 共通の uniform・ノイズ・糸の位相・リムライト・陰影・揺れ | 糸・蜘蛛の巣・繭・繭メッシュ・繭デカール・体に沿う繭・蜘蛛の巣ドレープ |
 | `SpiderCocoon_Compose.cginc` | 乾いた糸のレイヤー合成（`SC_CompositeLayers`） | 蜘蛛糸（乾いた糸モード）。繭系シェーダーは使用しない |
 | `SpiderThread_Goo.cginc` | 粘液の束・膜の距離場（`STG_GooField`） | 蜘蛛糸、蜘蛛の巣ドレープの焼き込み、繭デカール（`SpiderCocoon_Sheet.cginc` 経由） |
 | `SpiderCocoon_Goo.cginc` | 繭の粘液の帯・巻きアニメ（`SC_CompositeGoo`） | 繭・繭メッシュ・繭デカール・体に沿う繭 |
@@ -63,10 +61,9 @@ Website/                              配布ページのテンプレート
 | `SpiderWeb_Core.cginc` | 巣の頂点・フラグメントの処理（`SpiderWeb.shader` の本体） | 巣、巣の lilToon 焼き込み |
 | `SpiderCocoon_Pull.cginc` | 接触追従の変形（`SC_PULL_MAX = 16`） | 巣・繭・蜘蛛の巣ドレープ |
 | `SpiderCocoon_BodyWrap.cginc` | 体の形に沿う袋や束ね筒の頂点変形と裾の広がり補正 | 体に沿う繭（CocoonBodyWrap） |
-| `SpiderWeb_Drape.cginc` | 体に覆いかぶさる変形（`SW_DRAPE_MAX = 20`） | 巣・蜘蛛の巣ドレープ・糸の網 |
+| `SpiderWeb_Drape.cginc` | 体に覆いかぶさる変形（`SW_DRAPE_MAX = 20`） | 巣・蜘蛛の巣ドレープ |
 | `SpiderSilk_Motion.cginc` | 揺れ・重力たゆみの波形 | 糸・巣 |
-| `SpiderGooSheet_BakedPattern.cginc` | 焼き込んだ模様の読み取り | 蜘蛛の巣ドレープ・糸の網 |
-| `SpiderSilkNet_Core.cginc` | 糸の網の頂点・画素の処理（`SpiderSilkNet.shader` 本体の 3 パス共通） | 糸の網 |
+| `SpiderGooSheet_BakedPattern.cginc` | 焼き込んだ模様の読み取り | 蜘蛛の巣ドレープ |
 
 - `SpiderWeb_Core.cginc` は、`SW_BAKE` を定義して include すると視線と光の向きが焼き込み用に置き換わります。これにより、巣の lilToon 焼き込み用の `Editor/Shaders/SpiderWebBaker.shader` と同じ計算式を共有します。
 - `SpiderCocoon_BodyWrap.cginc` は、通常時（`TS_WrapVertex`・`TS_WrapMapped`・`TS_ApplyHem`）と `TS_BUNDLE` 定義時（同梱の `CocoonBodyWrap.shader` は単一ハル生成の `TS_BundleHullVertex` と `TS_BundleShade` を使用）で処理を切り替えます。
@@ -74,7 +71,7 @@ Website/                              配布ページのテンプレート
 
 ## 変更するときの約束
 
-- **質感 21 項目**は、名前・型・範囲・既定値・属性を全 8 シェーダー（継承元の蜘蛛糸と継承先の 7 つ）で完全に一致させます。追加や削除の際は `Runtime/CGINC/SpiderSilk_Look.cginc`、`Editor/SpiderSilkLook.cs`（`Props`）、8 つの `.shader` の Properties を一緒に更新してください。メニュー **Tools > SpiderShader > 質感プロパティの一致チェック** で検証でき、一致しない間は自動同期が止まります。
+- **質感 21 項目**は、名前・型・範囲・既定値・属性を全 7 シェーダー（継承元の蜘蛛糸と継承先の 6 つ）で完全に一致させます。追加や削除の際は `Runtime/CGINC/SpiderSilk_Look.cginc`、`Editor/SpiderSilkLook.cs`（`Props`）、8 つの `.shader` の Properties を一緒に更新してください。メニュー **Tools > SpiderShader > 質感プロパティの一致チェック** で検証でき、一致しない間は自動同期が止まります。
 - **新しいプロパティ**は `SpiderCocoonShaderGUI.cs` の `Categories` 表に登録してください。未登録だと「その他（未分類）」に表示されます。プリセットでの扱い（`Part` = Look / Shape / Gimmick、`Hidden`）もここで決め、Udon が実行時に渡す値は `RuntimeOnlyProps` に入れてプリセットから除外します。
 - ShaderLab の属性の引数（`[Header(...)]` など）は ASCII のみにします。日本語を書くとパースエラーになります（表示名の日本語は問題ありません）。
 - **ステンシルのビット**: 繭の視界ジャック 128（`_StencilRef`）、蜘蛛糸の芯 64（`_SilkStencilBit`）、繭プロジェクター 32（`_StencilReceiverBit`）、蜘蛛の体 16（ワールド側のシェーダーが立てる）を使います。デカールの体表 glue は `_GlueStencilRef` / `_GlueStencilReadMask`（既定 0 / 208 = 128 + 64 + 16、繭プロジェクターと組むときは 32 / 240）を使うため、ビットを変えたら合計もそろえてください。
@@ -84,8 +81,8 @@ Website/                              配布ページのテンプレート
   - まとめ描き: `SCG_MAX_MEMBERS` = `CocoonGroupLinker.MaxMembers` = 16。
   - 覆いかぶさる変形: `SW_DRAPE_MAX` = `SpiderWebDrapeDriver.MaxCapsules` = 20。
 - 新しい UdonSharp スクリプトのプログラムアセット（`.asset`）は、`sourceCsScript` だけを指した空のものを置いています。Unity で開いたときに UdonSharp がコンパイルして中身を作るので、作り直された `.asset` はそのままコミットして構いません。
-- 次の 6 シェーダーはオブジェクト空間の座標を使うため、`DisableBatching` タグを付けています。
-  - `Cocoon`・`CocoonMesh`・`CocoonDecal`・`CocoonBodyWrap`・`SpiderSilkNet`・`CocoonProjector`
+- 次の 5 シェーダーはオブジェクト空間の座標を使うため、`DisableBatching` タグを付けています。
+  - `Cocoon`・`CocoonMesh`・`CocoonDecal`・`CocoonBodyWrap`・`CocoonProjector`
 - 巣の lilToon 焼き込み（`Editor/SpiderWebLilToonBaker.cs`）の焼き方を変えたら `ToolVersion` を上げます。`SpiderWeb_Core.cginc` を変えると焼き込みの色も変わりますが、焼いた巣には自動で反映されないため焼き直しが必要です。
 
 ## ドキュメントの方針

@@ -8,8 +8,8 @@ using UnityEngine.Rendering;
 // =============================================================================
 // SpiderSilkLook — 「蜘蛛糸の質感」の継承を扱う中心クラス（Editor 専用・実行時処理なし）。
 //
-//  蜘蛛糸（SpiderSilk）のマテリアルを継承元とし、7 種の継承先シェーダー
-//  （SpiderWeb / Cocoon / CocoonMesh / CocoonDecal / CocoonBodyWrap / SpiderWebDrape / SpiderSilkNet）へ
+//  蜘蛛糸（SpiderSilk）のマテリアルを継承元とし、6 種の継承先シェーダー
+//  （SpiderWeb / Cocoon / CocoonMesh / CocoonDecal / CocoonBodyWrap / SpiderWebDrape）へ
 //  色・陰影・ツヤ・トゥーン・リムなど 21 個の値（Props）を書き写す。
 //  継承先の質感は常に継承元から一方向に決定・反映し、継承先側では編集しない。
 //
@@ -27,7 +27,7 @@ public static class SpiderSilkLook
     public const string SourceShaderName = "mecaota/SpiderSilk";
     public static readonly string[] InheritorShaderNames =
         { "mecaota/SpiderWeb", "mecaota/Cocoon", "mecaota/CocoonMesh", "mecaota/CocoonDecal",
-          "mecaota/CocoonBodyWrap", "mecaota/SpiderWebDrape", "mecaota/SpiderSilkNet" };
+          "mecaota/CocoonBodyWrap", "mecaota/SpiderWebDrape" };
 
     /// <summary>継承先に「どの蜘蛛糸マテリアルを継承元にするか」を記録する隠しプロパティ（描画には使わない）。</summary>
     public const string LinkProperty = "_SilkLookLink";
