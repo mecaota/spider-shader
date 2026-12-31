@@ -1,6 +1,6 @@
 # Spider Shaders
 
-蜘蛛の巣や繭に捕らわれる「疑似拘束」を演出するための、VRChat アバター・ワールド両用のシェーダー集です。蜘蛛糸、張られた巣、体に巻きつく繭、体にかぶさる粘液のネットを、ユーザーが画像素材を自作しなくても描けます（基本はシェーダー計算で描画し、`SpiderWebDrape` は事前焼き込み画像、`SpiderSilkNet` は同梱のベイク済み画像を使います）。
+蜘蛛の巣や繭に捕らわれる「疑似拘束」を演出するための、VRChat アバター・ワールド両用のシェーダー集です。蜘蛛糸、張られた巣、体に巻きつく繭、体にかぶさる粘液のネットを、ユーザーが画像素材を自作しなくても描けます（基本はシェーダー計算で描画し、`SpiderWebDrape` は事前焼き込み画像を使います）。
 
 > **Unity Built-in Render Pipeline 専用**です。URP / HDRP のプロジェクトでは動作せず、マテリアルがピンクになります。
 
@@ -16,7 +16,6 @@
 | [繭メッシュ（CocoonMesh）](docs/CocoonMesh.md) | 繭デカールと同じ巻きの帯を通常のメッシュ表面に描く。巻きアニメで巻きが進行する | 円柱メッシュ | |
 | [繭デカール（CocoonDecal）](docs/CocoonDecal.md) | プレイヤーの体の表面に沿って巻きつく繭 | 体を包む Cube | **PC 専用**。影付きのリアルタイムライトが必要 |
 | [蜘蛛の巣ドレープ（SpiderWebDrape）](docs/SpiderWebDrape.md) | 体にかぶさる粘液のシート（最大 8 層） | 平面などのメッシュ | **PC 専用**。使う前に模様の「焼き込み」が必要 |
-| [糸の網（SpiderSilkNet）](docs/SpiderSilkNet.md) | 穴の大きさがばらばらな不規則な網（籠目・張り巣） | 同梱の籠・平面メッシュ | 絵柄の画像とメッシュは同梱 |
 | [繭プロジェクター（CocoonProjector）](docs/CocoonProjector.md) | 体に張り付く繭を捕まった人のアバターにだけ描くための目印 | Projector コンポーネント | 試験実装。**PC 専用**。`SpiderCocoonProjectorMaskDriver` と併用 |
 | [体に沿う繭（CocoonBodyWrap）](docs/CocoonBodyWrap.md) | ボーン座標に沿って体を包む袋・手足を束ねる繭 | 同梱の筒メッシュ（プレハブあり） | 深度テクスチャ不要。`SpiderCocoonBodyWrapDriver` 等と併用 |
 

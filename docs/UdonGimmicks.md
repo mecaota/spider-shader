@@ -8,7 +8,7 @@
 |---|---|---|---|
 | [接触追従の変形](#接触追従の変形surfacecontactdeformer) | ○ `SurfaceContactDeformer` | 蜘蛛の巣・繭・蜘蛛の巣ドレープ | 手足が触れた所が貼り付き、上げると伸び、押すと凹む |
 | [繭のまとめ描き](#繭のまとめ描きcocoongrouplinker) | ○ `CocoonGroupLinker` | 体に張り付く繭 | くっついた複数の繭を、同じ糸でまとめて巻いたように描く |
-| [体に覆いかぶさる変形](#体に覆いかぶさる変形drape) | ○ `SpiderWebDrapeDriver` | 蜘蛛の巣・蜘蛛の巣ドレープ・糸の網 | 投げた網が体の形に沿ってかぶさる |
+| [体に覆いかぶさる変形](#体に覆いかぶさる変形drape) | ○ `SpiderWebDrapeDriver` | 蜘蛛の巣・蜘蛛の巣ドレープ | 投げた網が体の形に沿ってかぶさる |
 | [繭プロジェクターの駆動](CocoonProjector.md#駆動スクリプトspidercocoonprojectormaskdriver) | ○ `SpiderCocoonProjectorMaskDriver` | 繭プロジェクター（体に張り付く繭と組む） | 体に張り付く繭を、捕まった人のアバターにだけ描く |
 | [体に沿う繭（Body Wrap）](CocoonBodyWrap.md#spidercocoonbodywrapdriver) | ○ `SpiderCocoonBodyWrapDriver` | 体に沿う繭（`mecaota/CocoonBodyWrap`） | 17 か所のボーン座標に沿って全身を包む袋を変形し、遠近 LOD も切り替える |
 | [束ね巻き（Bone Bundle）](CocoonBodyWrap.md#spidercocoonbonebundledriver) | ○ `SpiderCocoonBoneBundleDriver` | 体に沿う繭（Bone Bundle モード） | 選んだ 2〜4 本のボーン区間（両手首など）を 1 つの筒で束ねて巻く |
@@ -456,7 +456,7 @@ Decals と Followers は、Inspector の「子から集める」ボタンでま�
 
 ## 体に覆いかぶさる変形（Drape）
 
-投げつけた網が、当たった人の体の形に沿ってかぶさる表現です。[蜘蛛の巣](SpiderWeb.md)・[蜘蛛の巣ドレープ](SpiderWebDrape.md)・[糸の網](SpiderSilkNet.md)が対応しています。
+投げつけた網が、当たった人の体の形に沿ってかぶさる表現です。[蜘蛛の巣](SpiderWeb.md)・[蜘蛛の巣ドレープ](SpiderWebDrape.md)が対応しています。
 
 体の形（ボーンから作ったカプセル）と網の位置・向きを、Udon が MaterialPropertyBlock で毎フレーム渡します。パッケージには汎用の駆動スクリプト [SpiderWebDrapeDriver](#駆動スクリプトspiderwebdrapedriver) が入っており、値が渡されない間は変形しません。作者のワールドでは飛行・着弾同期も含めた独自の `CaptureNetDrape` で駆動しています（[開発者向けノート](../CONTRIBUTING.md#作者のワールドwebbedworldでの使用例と経緯)）。
 

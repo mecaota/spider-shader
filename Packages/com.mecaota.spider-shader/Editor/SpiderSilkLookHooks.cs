@@ -7,8 +7,8 @@ using UnityEngine;
 // =============================================================================
 // 質感の継承まわりのイベントフックとメニュー。
 //  ・.mat の取り込み・削除・移動 → SpiderSilkLookIndex を差分更新。
-//    対象シェーダー（SpiderSilk と継承先 7 種: SpiderWeb / Cocoon / CocoonMesh /
-//    CocoonDecal / CocoonBodyWrap / SpiderWebDrape / SpiderSilkNet）または .cginc の
+//    対象シェーダー（SpiderSilk と継承先 6 種: SpiderWeb / Cocoon / CocoonMesh /
+//    CocoonDecal / CocoonBodyWrap / SpiderWebDrape）または .cginc の
 //    変更時はインデックス再構築と整合チェックを実行。
 //  ・継承元（SpiderSilk）削除時は、自動処理を止めないようダイアログを出さず
 //    継承先一覧を Console に警告出力（値は保持しリンク切れ状態に移行）。

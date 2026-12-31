@@ -5,7 +5,7 @@ using UnityEngine;
 
 // =============================================================================
 // インスペクタの「蜘蛛糸の質感（継承）」欄（紫系）。
-//  ・継承先（SpiderWeb / Cocoon / CocoonMesh / CocoonDecal / CocoonBodyWrap / SpiderWebDrape / SpiderSilkNet）:
+//  ・継承先（SpiderWeb / Cocoon / CocoonMesh / CocoonDecal / CocoonBodyWrap / SpiderWebDrape）:
 //    継承元（SpiderSilk）選択欄・状態表示・読み取り専用の継承値表示。
 //  ・継承元（SpiderSilk）: この質感を継承しているマテリアルの一覧。
 // =============================================================================

@@ -3,7 +3,7 @@
 
 // ---------------------------------------------------------------------------
 // SpiderGoo_Shading.cginc
-// 粘液シェーディング共通実装（`CocoonProjector` を除く全 8 シェーダーおよび焼き込み用）。
+// 粘液シェーディング共通実装（`CocoonProjector` を除く全 7 シェーダーおよび焼き込み用）。
 //
 // 呼び出し側が生成した符号付き距離場 d（負=粘液内側）を受け取り、丸断面法線・陰影・仕上げを担当:
 //   1. STG_GooProfile   : 輪郭深さ q から丸断面の法線 Nt を構築
@@ -13,7 +13,7 @@
 // 前提 include: SpiderCocoon_Noise → Common → Thread → Lighting
 // ---------------------------------------------------------------------------
 
-// 質感 21 項目（_GooAmount 等）は全 8 シェーダー共通。宣言は SpiderSilk_Look.cginc に集約（ガードで重複防止）。
+// 質感 21 項目（_GooAmount 等）は全 7 シェーダー共通。宣言は SpiderSilk_Look.cginc に集約（ガードで重複防止）。
 #include "SpiderSilk_Look.cginc"
 
 // 2D -> 2D 決定論的ハッシュ [0, 1)
@@ -115,7 +115,7 @@ float3 STG_GooBaseColor(STG_GooSurface s, float3 N, float3 L)
 }
 
 // 粘液仕上げ（リム・ハイライト・輪郭線・透過・AA）。戻り値は straight alpha。
-// ループ内評価や事前ベイク読取（Cocoon / CocoonDecal / SpiderSilkNet 等）向けに AA 幅を引数で渡す版。
+// ループ内評価や事前ベイク読取（Cocoon / CocoonDecal 等）向けに AA 幅を引数で渡す版。
 //   col        : STG_GooBaseColor の結果
 //   extraAlpha : 追加不透明度（内部繊維など、不要時は 0）
 //   d          : 距離場（AA 用）

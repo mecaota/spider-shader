@@ -5,9 +5,9 @@
 // SpiderSilk_Look.cginc
 // 質感（Look）21 項目の uniform 宣言（重複宣言防止のため本ファイルに集約）。
 //
-// 対象: 全 8 シェーダー（`CocoonProjector` を除く: `SpiderSilk`・`SpiderWeb`・`Cocoon`・
-//       `CocoonMesh`・`CocoonDecal`・`CocoonBodyWrap`・`SpiderWebDrape`・`SpiderSilkNet`）。
-// 継承元 `SpiderSilk` マテリアルの値を、継承先 7 シェーダーのマテリアルへ
+// 対象: 全 7 シェーダー（`CocoonProjector` を除く: `SpiderSilk`・`SpiderWeb`・`Cocoon`・
+//       `CocoonMesh`・`CocoonDecal`・`CocoonBodyWrap`・`SpiderWebDrape`）。
+// 継承元 `SpiderSilk` マテリアルの値を、継承先 6 シェーダーのマテリアルへ
 // Editor/SpiderSilkLook.cs が同期・転記する（実行時処理なし）。
 //
 // 正本: Editor/SpiderSilkLook.cs（SpiderSilkLook.Props）。

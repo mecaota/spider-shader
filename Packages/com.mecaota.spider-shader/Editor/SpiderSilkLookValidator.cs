@@ -12,8 +12,8 @@ using UnityEngine.Rendering;
 //  ShaderLab の Properties は include できないため各 .shader 間の書き写しずれを検出し、
 //  不一致がある間は自動同期（SpiderSilkLook.Sync）を停止する。
 //   ・Properties: 型・範囲・既定値・フラグ・属性（[Header] 等の装飾を除く）
-//   ・_SilkLookLink が継承先 7 シェーダー（SpiderWeb / Cocoon / CocoonMesh / CocoonDecal /
-//     CocoonBodyWrap / SpiderWebDrape / SpiderSilkNet）にのみ存在すること（Vector・既定値 0・HideInInspector）
+//   ・_SilkLookLink が継承先 6 シェーダー（SpiderWeb / Cocoon / CocoonMesh / CocoonDecal /
+//     CocoonBodyWrap / SpiderWebDrape）にのみ存在すること（Vector・既定値 0・HideInInspector）
 //   ・HLSL: 質感 21 項目の uniform 宣言が CGINC/SpiderSilk_Look.cginc のみに存在すること
 // =============================================================================
 public static class SpiderSilkLookValidator
@@ -107,7 +107,7 @@ public static class SpiderSilkLookValidator
 
         // リンク用の隠しプロパティ
         if (t.FindPropertyIndex(SpiderSilkLook.LinkProperty) >= 0)
-            problems.Add(t.name + " に " + SpiderSilkLook.LinkProperty + " があります（継承先の巣・繭・繭デカール・蜘蛛の巣ドレープ・糸の網だけが持つプロパティです）");
+            problems.Add(t.name + " に " + SpiderSilkLook.LinkProperty + " があります（継承先の巣・繭・繭デカール・蜘蛛の巣ドレープだけが持つプロパティです）");
         for (int k = 1; k < shaders.Length; k++)
         {
             var s = shaders[k];

@@ -16,7 +16,6 @@
 | `mecaota/CocoonMesh` | ふつうのメッシュ表面に、繭デカールと同じ巻きの帯を描く（巻きアニメに対応） | [繭メッシュ](https://github.com/mecaota/spider-shader/blob/main/docs/CocoonMesh.md) |
 | `mecaota/CocoonDecal` | 体の表面に張り付く繭（PC 専用・影付きライト必須） | [繭デカール](https://github.com/mecaota/spider-shader/blob/main/docs/CocoonDecal.md) |
 | `mecaota/SpiderWebDrape` | 体にかぶさる粘液のシート（PC 専用・焼き込みが必要） | [蜘蛛の巣ドレープ](https://github.com/mecaota/spider-shader/blob/main/docs/SpiderWebDrape.md) |
-| `mecaota/SpiderSilkNet` | 不規則な網（籠目の籠・張り巣の板）。絵柄の画像とメッシュは `Runtime/SilkNet` に同梱 | [糸の網](https://github.com/mecaota/spider-shader/blob/main/docs/SpiderSilkNet.md) |
 | `mecaota/CocoonProjector` | 体に張り付く繭をアバターにだけ描くための目印（試験実装・PC 専用）。駆動は `Runtime/CocoonProjectorMask` | [繭プロジェクター](https://github.com/mecaota/spider-shader/blob/main/docs/CocoonProjector.md) |
 | `mecaota/CocoonBodyWrap` | ボーン座標に沿って体を包む袋・手足を束ねる繭（駆動とプレハブ等は `Runtime/CocoonBodyWrap`） | [体に沿う繭](https://github.com/mecaota/spider-shader/blob/main/docs/CocoonBodyWrap.md) |
 

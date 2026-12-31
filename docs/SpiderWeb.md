@@ -430,9 +430,9 @@ static class MyWorldWebBakeRegistration
 |---|---|
 | `Runtime/SpiderWeb.shader` | シェーダー本体（プロパティとパス） |
 | `Runtime/CGINC/SpiderWeb_Core.cginc` | 巣の頂点・フラグメントの処理（焼き込み用シェーダーと共通） |
-| `Runtime/CGINC/SpiderGoo_Shading.cginc` | 粘液の塗り（蜘蛛糸・繭系・蜘蛛の巣ドレープ・糸の網と共通） |
+| `Runtime/CGINC/SpiderGoo_Shading.cginc` | 粘液の塗り（蜘蛛糸・繭系・蜘蛛の巣ドレープと共通） |
 | `Runtime/CGINC/SpiderCocoon_Pull.cginc` | 接触追従の変形（繭・蜘蛛の巣ドレープと共通） |
-| `Runtime/CGINC/SpiderWeb_Drape.cginc` | 体に覆いかぶさる変形（蜘蛛の巣ドレープ・糸の網と共通） |
+| `Runtime/CGINC/SpiderWeb_Drape.cginc` | 体に覆いかぶさる変形（蜘蛛の巣ドレープと共通） |
 | `Runtime/CGINC/SpiderSilk_Motion.cginc` | 揺れの波形（蜘蛛糸の重力たゆみと共通） |
 | `Editor/WebPlaneMeshGenerator.cs` | WebPlane メッシュの生成ツール |
 | `Editor/SpiderWebLilToonBaker.cs` | lilToon への焼き込み・元に戻す処理 |
